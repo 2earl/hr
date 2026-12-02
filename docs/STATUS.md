@@ -4,16 +4,17 @@
 
 ## Work Packages
 
-| WP    | Title                                               | Status    | Notes                                                               |
-| :---- | :-------------------------------------------------- | :-------- | :------------------------------------------------------------------ |
-| WP-01 | Repository, EU D1 Schema & CI/CD                    | `done`    | Deployed at `https://hr.2earl.com` with EU D1 (`hr`).               |
-| WP-02 | 2earl Login OIDC/PKCE, IAM & AccountEvents          | `done`    | PR `2earl/login#135` open with all checks passing.                  |
-| WP-03 | Recruiting & ATS + Public Feeds + Meet First        | `done`    | JSON/HTML feeds, Meet First apply, stages, feedback, hire, erasure. |
-| WP-04 | People Directory, Leave, Audit & `/app` Console     | `done`    | Onboarding tasks, SCIM sync, leave, hash-chained audit, `/app`.     |
-| WP-05 | Adab-First Candidate Stewardship (No-Ghosting SLA)  | `planned` | Next up.                                                            |
-| WP-06 | Amanah Covenants & 30/60/90-Day Shura Check-ins     | `planned` | Depends on WP-04.                                                   |
-| WP-07 | Adl Leave Equity & Hijri/National Holiday Calendars | `planned` | Depends on WP-04.                                                   |
-| WP-08 | `2earl.com/careers` Integration & Service Accounts  | `planned` | Depends on WP-02, WP-03.                                            |
+| WP    | Title                                                    | Status    | Notes                                                               |
+| :---- | :------------------------------------------------------- | :-------- | :------------------------------------------------------------------ |
+| WP-01 | Repository, EU D1 Schema & CI/CD                         | `done`    | Deployed at `https://hr.2earl.com` with EU D1 (`hr`).               |
+| WP-02 | 2earl Login OIDC/PKCE, IAM & AccountEvents               | `done`    | PR `2earl/login#135` open with all checks passing.                  |
+| WP-03 | Recruiting & ATS + Public Feeds + Meet First             | `done`    | JSON/HTML feeds, Meet First apply, stages, feedback, hire, erasure. |
+| WP-04 | People Directory, Leave, Audit & `/app` Console          | `done`    | Onboarding tasks, SCIM sync, leave, hash-chained audit, `/app`.     |
+| WP-05 | Adab-First Candidate Stewardship (No-Ghosting SLA)       | `planned` | Next up.                                                            |
+| WP-06 | Firasah & Non-Obvious Signal Engine (Person Acquisition) | `planned` | Depends on WP-03, WP-05.                                            |
+| WP-07 | Amanah Covenants, 30/60/90-Day Shura & Trust Continuity  | `planned` | Depends on WP-04.                                                   |
+| WP-08 | Adl Leave Equity & Hijri/National Holiday Calendars      | `planned` | Depends on WP-04.                                                   |
+| WP-09 | `2earl.com/careers` Integration & Service Accounts       | `planned` | Depends on WP-02, WP-03.                                            |
 
 ## Notes for the next session
 

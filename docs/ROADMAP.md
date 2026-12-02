@@ -25,17 +25,23 @@ Each Work Package (WP) is scoped, dependency-ordered, and verified by automated 
     - Track `last_responded_at` and `sla_due_at` on active candidates so no applicant sits unacknowledged past the org's response SLA (default 7 days).
     - Dignified, bilingual (TR/EN) status & closure message templates (never generic cold boilerplate).
     - Optional "blind review" mode hiding candidate name/email during initial _Meet First_ screening to uphold _Al-Adl_ (fairness).
-- **WP-06: Amanah Covenants & 30/60/90-Day Shura Check-ins** (`planned`, depends on: `WP-04`)
-  - Files: `migrations/0003_covenants_shura.sql`, `src/domain/people.ts`, `src/routes/people.ts`, `test/people-leave-audit.test.ts`
+- **WP-06: Firasah & Non-Obvious Signal Engine ("Person Acquisition")** (`planned`, depends on: `WP-03, WP-05`)
+  - Files: `migrations/0003_firasah_signals.sql`, `src/domain/firasah.ts`, `src/routes/jobs.ts`, `test/recruiting.test.ts`
+  - Acceptance criteria:
+    - Asymmetric dilemma prompt library (_Unwatched Flaw_, _Ghiba Restraint_, _Underspecified Brief_, _Gentle Correction_) configurable per job without exposing discernment hypotheses to candidates.
+    - Structured human-tagged behavioral markers on `candidate_feedback` (`credit_posture`, `blame_posture`, `correction_response`, `ghiba_restraint`) and coordinator/admin _Adab Touchpoint Notes_.
+    - Cross-stage consistency mirror comparing `meet_first_note`, interview observations, and offer-stage interactions for human _shura_ synthesis (zero auto-rejection).
+- **WP-07: Amanah Covenants, 30/60/90-Day Shura & Trust Continuity** (`planned`, depends on: `WP-04`)
+  - Files: `migrations/0004_covenants_shura.sql`, `src/domain/people.ts`, `src/routes/people.ts`, `test/people-leave-audit.test.ts`
   - Acceptance criteria:
     - Mutual role covenant (_'aqd_ summary: responsibilities, working norms, expectations) acknowledged by both manager and team member.
-    - Structured 30/60/90-day onboarding _shura_ check-ins focused on support and removing blockers.
-- **WP-07: Adl Leave Equity & Hijri/National Holiday Calendars** (`planned`, depends on: `WP-04`)
+    - Bidirectional 30/60/90-day _shura_ check-ins tracking kept promises and organizational trust continuity.
+- **WP-08: Adl Leave Equity & Hijri/National Holiday Calendars** (`planned`, depends on: `WP-04`)
   - Files: `src/domain/holidays.ts`, `src/routes/leave.ts`, `test/people-leave-audit.test.ts`
   - Acceptance criteria:
     - Org-configurable holiday calendars supporting Eid al-Fitr (_Ramazan Bayramı_), Eid al-Adha (_Kurban Bayramı_), and Turkish/EU public holidays so leave day calculations never penalize religious or national holidays.
     - Dedicated compassionate/family/bereavement leave category with expedited approval.
-- **WP-08: `2earl.com/careers` Live Integration & Service Accounts** (`planned`, depends on: `WP-02, WP-03`)
+- **WP-09: `2earl.com/careers` Live Integration & Service Accounts** (`planned`, depends on: `WP-02, WP-03`)
   - Files: `src/routes/public.ts`, `src/routes/org.ts`, `test/auth-iam.test.ts`
   - Acceptance criteria:
     - `2earl.com/careers` consumes `https://hr.2earl.com/v1/public/orgs/2earl/jobs` cleanly.
@@ -45,9 +51,9 @@ Each Work Package (WP) is scoped, dependency-ordered, and verified by automated 
 
 ## Phase 3: Ihsan, Naseehah & Portability
 
-- **WP-09: Naseehah Growth & Sincere Counsel Reviews** (`planned`, depends on: `WP-06`)
+- **WP-10: Naseehah Growth & Sincere Counsel Reviews** (`planned`, depends on: `WP-07`)
   - Non-ranking, private, constructive growth conversations focused on _quwwah_ (craft) and _amanah_ (stewardship).
-- **WP-10: Halal Payroll & Zakat-Ready Summaries** (`planned`, depends on: `WP-07`)
+- **WP-11: Halal Payroll & Zakat-Ready Summaries** (`planned`, depends on: `WP-08`)
   - Exportable monthly attendance, leave, and contractor invoice summaries with zero _riba_/late-fee mechanics.
-- **WP-11: On-Premises / Self-Hosted Packaging** (`planned`, depends on: `WP-01..WP-08`)
+- **WP-12: On-Premises / Self-Hosted Packaging** (`planned`, depends on: `WP-01..WP-09`)
   - Adapter layer allowing `src/domain/**` to run outside Cloudflare Workers for institutions requiring on-premises hosting.

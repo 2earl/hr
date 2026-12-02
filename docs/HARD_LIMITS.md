@@ -13,8 +13,11 @@ These limits are **inviolable**. No commercial pressure, customer request, or co
 3. **Respectful & Timely Communication (_Al-Adab_):**
    - Candidates are never treated as disposable leads. Every application flow must support clear status visibility and dignified closure (no indefinite ghosting).
 4. **Private & Constructive Feedback (_Naseehah_ & _Sitr_):**
-   - Interview feedback and performance notes are confidential to authorized reviewers and must be structured around role competence (_quwwah_) and integrity (_amanah_), never public shaming or gossip.
-5. **Halal Commerce (_No Riba, No Gharar, No Data Monetization_):**
+   - Interview feedback and _Firasah_ discernment tags are strictly confidential to authorized _shura_ reviewers, never exposed to candidates or used for public shaming.
+5. **Discernment (_Firasah_), Never Entrapment (_Makr_) or Prying (_Tajassus_):**
+   - Asymmetric prompts and micro-_amanah_ observations must remain **honest, realistic, and dignified**. Never fabricate fake emergencies, lie to candidates, or pry into private personal life/worship.
+   - **Never compute an automated "taqwa score" or "morality rank."** _Irfan_ and _Ilm_ inform human _shura_ judgment only.
+6. **Halal Commerce (_No Riba, No Gharar, No Data Monetization_):**
    - Never sell, rent, or broker candidate/employee data.
    - Never charge compounding late fees or deceptive dark-pattern renewals.
    - Always allow full, machine-readable data export (`GET /v1/orgs/:orgId/people/:personId/export` and `AccountEvents.exportUser`).

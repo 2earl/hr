@@ -29,22 +29,21 @@ Organizations are communities of human beings bound by mutual covenants (_'uqud_
 
 1. **First Customer & Living Lab — 2earl Ecosystem (`2earl.com/careers`):**
    - Dogfooding every recruiting, onboarding, and people workflow for 2earl's own teams.
-2. **Values-Aligned SMEs & Startups (Turkey & EU):**
-   - Engineering, design, and service teams (10–250 people) seeking KVKK + GDPR compliance, Turkish-first UX, and ethical hiring without enterprise bloat.
-3. **Islamic & Ethical Institutions (Waqfs, Halal Fintechs, Charities, Schools):**
-   - Organizations that actively want software aligned with _adab_, _akhlaq_, Hijri/Eid holiday awareness, and transparent _shura_-based decision logs.
+2. **Taqwa-Priority & Values-Aligned Organizations (Turkey, EU & Global):**
+   - Companies, waqfs, halal fintechs, and ethical startups (10–250 people) that prioritize _taqwa_, _amanah_, and character over resume polish—and want an HR platform that collects **trust and good people**, not just CVs.
+3. **Engineering & Product Teams Seeking KVKK + GDPR Excellence:**
+   - Teams wanting Turkish-first, EU-hosted, zero-surveillance people operations without enterprise bloat.
 
 ---
 
-## 4. Product Pillars (Aligned with Akhlaq)
+## 4. Product Pillars ("Person Acquisition" & Stewardship)
 
-1. **Adab-First Recruiting & ATS ("Meet First"):**
+1. **Firasah-Guided "Person Acquisition" (Recruiting & ATS):**
    - Publicly readable careers feed (`GET /v1/public/orgs/:slug/jobs` & `/careers/:slug`).
-   - Candidates introduce themselves as human beings (_Meet First_ values prompt) before being reduced to keywords.
-   - Structured feedback (_naseehah_) with _adab_ — private, constructive, never humiliating.
+   - **Non-Obvious Signal Architecture:** Replaces cliché "values questions" (which invite performative lying) with asymmetric dilemma prompts, micro-_amanah_ touchpoint observations, and cross-stage consistency mirrors—giving human _shura_ reviewers genuine _Irfan_ and _Ilm_ while treating candidates with full _adab_.
    - Explicit KVKK/GDPR consent and automatic retention limits.
-2. **Amanah People Directory & Onboarding:**
-   - Clear roles, manager relationships, start dates, and onboarding checklists so no new team member is left unsupported (_"tie your camel"_).
+2. **Amanah People Directory, Covenants & Trust Continuity:**
+   - Clear role covenants (_'aqd_), manager relationships, onboarding checklists, and 30/60/90-day _shura_ check-ins so both the team member and the organization honor their promises.
    - Linked to 2earl Login (`user_id`, SSO, SCIM groups) for zero-password-sprawl security.
 3. **Adl Time Off & Leave Management:**
    - Transparent leave policies and balances; fair, timely manager approvals; support for religious (Eid al-Fitr, Eid al-Adha) and national holidays alongside compassionate/family leave.
