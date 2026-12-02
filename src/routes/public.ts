@@ -55,10 +55,22 @@ publicRoutes.get('/v1/public/orgs/:orgKey/jobs', async (c) => {
     .bind(org.id)
     .all<PublicJobRow>();
 
-  return c.json({
-    org: { id: org.id, name: org.name, slug: org.slug },
-    jobs: rows.results,
-  });
+  return c.json(
+    {
+      org: {
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        careers_url: `${c.env.ORIGIN}/careers/${org.slug}`,
+      },
+      jobs: rows.results.map((j) => ({
+        ...j,
+        apply_url: `${c.env.ORIGIN}/v1/public/orgs/${org.slug}/jobs/${j.slug}/apply`,
+      })),
+    },
+    200,
+    { 'cache-control': 'public, max-age=60' },
+  );
 });
 
 publicRoutes.get('/v1/public/orgs/:orgKey/jobs/:jobId', async (c) => {

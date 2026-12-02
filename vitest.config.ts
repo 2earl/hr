@@ -107,8 +107,23 @@ const loginStandIn = {
       async create() { return { ok: true }; }
     }
 
+    const serviceAccounts = [];
+
     export class ServiceAccounts extends WorkerEntrypoint {
-      async list() { return { ok: true, accounts: [], scopes: [] }; }
+      async list() {
+        return { ok: true, accounts: serviceAccounts, scopes: ['hr:jobs.read', 'hr:candidates.read'] };
+      }
+      async create({ name, scopes }) {
+        const account = { id: 'sa_' + (serviceAccounts.length + 1), name, scopes, status: 'active' };
+        serviceAccounts.push(account);
+        return { ok: true, account, secret: 'sec_test_123' };
+      }
+      async remove({ accountId }) {
+        const idx = serviceAccounts.findIndex((a) => a.id === accountId);
+        if (idx === -1) return { ok: false, reason: 'not_found' };
+        serviceAccounts.splice(idx, 1);
+        return { ok: true };
+      }
     }
 
     export default class LoginWorker extends WorkerEntrypoint {

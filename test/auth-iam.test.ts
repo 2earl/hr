@@ -197,4 +197,34 @@ describe('2earl ecosystem auth, IAM & AccountEvents', () => {
       .first<{ status: string }>();
     expect(orgRow?.status).toBe('suspended');
   });
+
+  it('manages org HR service accounts via login SA Service Binding (WP-09)', async () => {
+    const token = 'Bearer t:usr_admin:org_sa:hr:console';
+    const createSa = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_sa/service-accounts',
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Careers Sync', scopes: ['hr:jobs.read'] }),
+      },
+    );
+    expect(createSa.status).toBe(201);
+    const created = (await createSa.json()) as { account: { id: string }; secret: string };
+    expect(created.account.id).toBe('sa_1');
+    expect(created.secret).toBe('sec_test_123');
+
+    const listSa = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_sa/service-accounts',
+      { headers: { authorization: token } },
+    );
+    expect(listSa.status).toBe(200);
+    const listed = (await listSa.json()) as { accounts: { id: string }[] };
+    expect(listed.accounts).toHaveLength(1);
+
+    const delSa = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_sa/service-accounts/${created.account.id}`,
+      { method: 'DELETE', headers: { authorization: token } },
+    );
+    expect(delSa.status).toBe(200);
+  });
 });

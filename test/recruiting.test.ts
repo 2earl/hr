@@ -46,9 +46,14 @@ describe('Recruiting & ATS (multi-tenant, public feed, Meet First, pipeline)', (
     const feedRes = await exports.default.fetch('https://hr.2earl.com/v1/public/orgs/2earl/jobs');
     expect(feedRes.status).toBe(200);
     expect(feedRes.headers.get('access-control-allow-origin')).toBe('*');
-    const feed = (await feedRes.json()) as { jobs: { id: string; title: string }[] };
+    const feed = (await feedRes.json()) as {
+      org: { careers_url: string };
+      jobs: { id: string; title: string; apply_url: string }[];
+    };
+    expect(feed.org.careers_url).toBe('https://hr.2earl.com/careers/2earl');
     expect(feed.jobs).toHaveLength(1);
     expect(feed.jobs[0]?.title).toBe('Founding Systems Engineer');
+    expect(feed.jobs[0]?.apply_url).toContain('/v1/public/orgs/2earl/jobs/');
 
     const htmlRes = await exports.default.fetch('https://hr.2earl.com/careers/2earl');
     expect(htmlRes.status).toBe(200);

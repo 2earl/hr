@@ -12,6 +12,7 @@ export const orgRoutes = new Hono<AppEnv>();
 
 orgRoutes.use('/v1/orgs', requireAuth);
 orgRoutes.use('/v1/orgs/:orgId/settings', requireAuth);
+orgRoutes.use('/v1/orgs/:orgId/service-accounts*', requireAuth);
 orgRoutes.use('/v1/orgs/:orgId/audit*', requireAuth);
 orgRoutes.use('/v1/orgs/:orgId/compliance/*', requireAuth);
 
@@ -200,3 +201,119 @@ orgRoutes.post('/v1/webhooks/login', async (c) => {
   }
   return problem(c, 400, 'unsupported_event');
 });
+
+interface SaActor {
+  userId: string;
+  aal2At: number | null;
+}
+
+interface ServiceAccountsBinding {
+  list(q: {
+    orgId: string;
+    actor: SaActor;
+  }): Promise<{ ok: true; accounts: unknown[]; scopes: string[] } | { ok: false; reason: string }>;
+  create(q: {
+    orgId: string;
+    actor: SaActor;
+    name: string;
+    scopes: string[];
+    credential: { type: 'secret' };
+  }): Promise<
+    { ok: true; account: { id: string }; secret: string | null } | { ok: false; reason: string }
+  >;
+  remove(q: {
+    orgId: string;
+    actor: SaActor;
+    accountId: string;
+  }): Promise<{ ok: true } | { ok: false; reason: string }>;
+}
+
+/** Manage HR API Service Accounts via login's ServiceAccounts (SA) Service Binding */
+orgRoutes.get('/v1/orgs/:orgId/service-accounts', requirePermission('hr:org.admin'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const auth = getAuth(c);
+  const sa = c.env.SA as unknown as ServiceAccountsBinding;
+  try {
+    const res = await sa.list({
+      orgId,
+      actor: { userId: auth.subject.id, aal2At: auth.aal2At },
+    });
+    if (!res.ok) return problem(c, 403, res.reason);
+    return c.json({ accounts: res.accounts, scopes: res.scopes });
+  } catch {
+    return problem(c, 503, 'auth_unavailable');
+  }
+});
+
+orgRoutes.post('/v1/orgs/:orgId/service-accounts', requirePermission('hr:org.admin'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const auth = getAuth(c);
+  const body = await readJson(c);
+  if (!body) return problem(c, 400, 'invalid_json');
+
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const scopes = Array.isArray(body.scopes)
+    ? body.scopes.filter((s): s is string => typeof s === 'string')
+    : [];
+  if (name.length < 2 || scopes.length === 0) return problem(c, 422, 'invalid_service_account');
+
+  const sa = c.env.SA as unknown as ServiceAccountsBinding;
+  try {
+    const res = await sa.create({
+      orgId,
+      actor: { userId: auth.subject.id, aal2At: auth.aal2At },
+      name,
+      scopes,
+      credential: { type: 'secret' },
+    });
+    if (!res.ok) return problem(c, 403, res.reason);
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: systemClock.now(),
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'service_account.created',
+      target_type: 'service_account',
+      target_id: res.account.id,
+      detail: { scopes_count: scopes.length },
+    });
+
+    return c.json({ account: res.account, secret: res.secret }, 201);
+  } catch {
+    return problem(c, 503, 'auth_unavailable');
+  }
+});
+
+orgRoutes.delete(
+  '/v1/orgs/:orgId/service-accounts/:accountId',
+  requirePermission('hr:org.admin'),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const accountId = c.req.param('accountId');
+    const auth = getAuth(c);
+    const sa = c.env.SA as unknown as ServiceAccountsBinding;
+    try {
+      const res = await sa.remove({
+        orgId,
+        actor: { userId: auth.subject.id, aal2At: auth.aal2At },
+        accountId,
+      });
+      if (!res.ok) return problem(c, 403, res.reason);
+
+      await appendAudit(c.env.DB, {
+        org_id: orgId,
+        at: systemClock.now(),
+        actor_type: auth.subject.type,
+        actor_id: auth.subject.id,
+        action: 'service_account.removed',
+        target_type: 'service_account',
+        target_id: accountId,
+      });
+
+      return c.json({ ok: true, id: accountId });
+    } catch {
+      return problem(c, 503, 'auth_unavailable');
+    }
+  },
+);
