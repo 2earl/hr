@@ -4,7 +4,13 @@ import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
 import { requirePermission } from '../authz';
 import { newId } from '../crypto';
-import { defaultOnboardingTasks, PERSON_STATUSES, validatePersonInput } from '../domain/people';
+import {
+  defaultOnboardingTasks,
+  PERSON_STATUSES,
+  validateCovenantInput,
+  validatePersonInput,
+  validateShuraCheckinInput,
+} from '../domain/people';
 import type { PersonStatus } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
 
@@ -325,3 +331,184 @@ peopleRoutes.post('/v1/orgs/:orgId/scim/sync', requirePermission('hr:org.admin')
 
   return c.json({ ok: true, updated });
 });
+
+/** Amanah Covenants (clear mutual role expectations, zero gharar) */
+peopleRoutes.get(
+  '/v1/orgs/:orgId/people/:personId/covenants',
+  requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const rows = await c.env.DB.prepare(
+      'SELECT * FROM amanah_covenants WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
+    )
+      .bind(orgId, personId)
+      .all();
+    return c.json({ covenants: rows.results });
+  },
+);
+
+peopleRoutes.post(
+  '/v1/orgs/:orgId/people/:personId/covenants',
+  requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const auth = getAuth(c);
+
+    const person = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
+      .bind(personId, orgId)
+      .first<{ id: string }>();
+    if (!person) return problem(c, 404, 'person_not_found');
+
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+    const parsed = validateCovenantInput(body);
+    if (!parsed.ok) return problem(c, 422, parsed.error);
+
+    const now = systemClock.now();
+    const id = newId('cov');
+    const d = parsed.data;
+
+    await c.env.DB.prepare(
+      `INSERT INTO amanah_covenants
+         (id, org_id, person_id, role_stewardship, working_norms, org_commitments, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        id,
+        orgId,
+        personId,
+        d.role_stewardship,
+        d.working_norms,
+        d.org_commitments,
+        auth.subject.id,
+        now,
+        now,
+      )
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'covenant.created',
+      target_type: 'person',
+      target_id: personId,
+      detail: { covenant_id: id },
+    });
+
+    return c.json({ id, person_id: personId, created_at: now }, 201);
+  },
+);
+
+peopleRoutes.post(
+  '/v1/orgs/:orgId/people/:personId/covenants/:covenantId/acknowledge',
+  requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const covenantId = c.req.param('covenantId');
+    const auth = getAuth(c);
+    const body = await readJson(c);
+    const party = body?.party;
+    if (party !== 'manager' && party !== 'person') return problem(c, 422, 'invalid_party');
+
+    const now = systemClock.now();
+    const col = party === 'manager' ? 'manager_acknowledged_at' : 'person_acknowledged_at';
+    const res = await c.env.DB.prepare(
+      `UPDATE amanah_covenants SET ${col} = ?, updated_at = ? WHERE id = ? AND person_id = ? AND org_id = ?`,
+    )
+      .bind(now, now, covenantId, personId, orgId)
+      .run();
+
+    if (!res.meta.changes) return problem(c, 404, 'covenant_not_found');
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'covenant.acknowledged',
+      target_type: 'person',
+      target_id: personId,
+      detail: { covenant_id: covenantId, party },
+    });
+
+    return c.json({ id: covenantId, party, acknowledged_at: now });
+  },
+);
+
+/** Bidirectional 30/60/90-Day Shura Check-ins */
+peopleRoutes.get(
+  '/v1/orgs/:orgId/people/:personId/checkins',
+  requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const rows = await c.env.DB.prepare(
+      'SELECT * FROM shura_checkins WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
+    )
+      .bind(orgId, personId)
+      .all();
+    return c.json({ checkins: rows.results });
+  },
+);
+
+peopleRoutes.post(
+  '/v1/orgs/:orgId/people/:personId/checkins',
+  requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const auth = getAuth(c);
+
+    const person = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
+      .bind(personId, orgId)
+      .first<{ id: string }>();
+    if (!person) return problem(c, 404, 'person_not_found');
+
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+    const parsed = validateShuraCheckinInput(body);
+    if (!parsed.ok) return problem(c, 422, parsed.error);
+
+    const now = systemClock.now();
+    const id = newId('chk');
+    const d = parsed.data;
+
+    await c.env.DB.prepare(
+      `INSERT INTO shura_checkins
+         (id, org_id, person_id, milestone, conducted_by, org_kept_promises,
+          person_stewardship_note, blockers_removed_note, naseehah_note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        id,
+        orgId,
+        personId,
+        d.milestone,
+        auth.subject.id,
+        d.org_kept_promises ? 1 : 0,
+        d.person_stewardship_note,
+        d.blockers_removed_note,
+        d.naseehah_note,
+        now,
+      )
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'shura.checkin_recorded',
+      target_type: 'person',
+      target_id: personId,
+      detail: { milestone: d.milestone, org_kept_promises: d.org_kept_promises },
+    });
+
+    return c.json({ id, person_id: personId, milestone: d.milestone, created_at: now }, 201);
+  },
+);

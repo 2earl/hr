@@ -162,6 +162,58 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     expect(exported.onboarding_tasks.length).toBeGreaterThan(0);
     expect(exported.leave_requests.length).toBe(2);
 
+    // WP-07: Amanah Covenant + mutual acknowledgement + 30-day Shura check-in
+    const covRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/covenants`,
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          role_stewardship: 'Steward product design systems with clarity and user dignity.',
+          working_norms: 'Async-first communication, no meetings during prayer/focus blocks.',
+          org_commitments: 'Timely salary, clear feedback, and ergonomic tooling budget.',
+        }),
+      },
+    );
+    expect(covRes.status).toBe(201);
+    const cov = (await covRes.json()) as { id: string };
+
+    const ackMgr = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/covenants/${cov.id}/acknowledge`,
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({ party: 'manager' }),
+      },
+    );
+    expect(ackMgr.status).toBe(200);
+
+    const ackPerson = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/covenants/${cov.id}/acknowledge`,
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({ party: 'person' }),
+      },
+    );
+    expect(ackPerson.status).toBe(200);
+
+    const chkRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/checkins`,
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          milestone: 'day_30',
+          org_kept_promises: true,
+          person_stewardship_note: 'Delivered design tokens smoothly.',
+          blockers_removed_note: 'Cleared access to design repo.',
+          naseehah_note: 'Keep sharing early drafts with the team.',
+        }),
+      },
+    );
+    expect(chkRes.status).toBe(201);
+
     const verifyRes = await exports.default.fetch(
       'https://hr.2earl.com/v1/orgs/org_people/audit/verify',
       { headers: { authorization: token } },
@@ -169,6 +221,6 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     expect(verifyRes.status).toBe(200);
     const verify = (await verifyRes.json()) as { valid: boolean; count: number };
     expect(verify.valid).toBe(true);
-    expect(verify.count).toBeGreaterThanOrEqual(8);
+    expect(verify.count).toBeGreaterThanOrEqual(12);
   });
 });

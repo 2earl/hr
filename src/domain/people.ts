@@ -140,3 +140,89 @@ export function validateLeaveRequestInput(
 export function computeRemainingLeaveDays(entitledDays: number, usedDays: number): number {
   return Math.max(0, Math.round((entitledDays - usedDays) * 100) / 100);
 }
+
+export type ShuraMilestone = 'day_30' | 'day_60' | 'day_90' | 'periodic';
+
+export const SHURA_MILESTONES: readonly ShuraMilestone[] = [
+  'day_30',
+  'day_60',
+  'day_90',
+  'periodic',
+];
+
+export interface CovenantInput {
+  role_stewardship: string;
+  working_norms: string;
+  org_commitments: string;
+}
+
+export function validateCovenantInput(
+  raw: Record<string, unknown>,
+): { ok: true; data: CovenantInput } | { ok: false; error: string } {
+  const roleStewardship =
+    typeof raw.role_stewardship === 'string' ? raw.role_stewardship.trim() : '';
+  const workingNorms = typeof raw.working_norms === 'string' ? raw.working_norms.trim() : '';
+  const orgCommitments = typeof raw.org_commitments === 'string' ? raw.org_commitments.trim() : '';
+
+  if (roleStewardship.length < 5 || roleStewardship.length > 4000) {
+    return { ok: false, error: 'invalid_role_stewardship' };
+  }
+  if (workingNorms.length < 5 || workingNorms.length > 4000) {
+    return { ok: false, error: 'invalid_working_norms' };
+  }
+  if (orgCommitments.length < 5 || orgCommitments.length > 4000) {
+    return { ok: false, error: 'invalid_org_commitments' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      role_stewardship: roleStewardship,
+      working_norms: workingNorms,
+      org_commitments: orgCommitments,
+    },
+  };
+}
+
+export interface ShuraCheckinInput {
+  milestone: ShuraMilestone;
+  org_kept_promises: boolean;
+  person_stewardship_note: string;
+  blockers_removed_note: string;
+  naseehah_note: string;
+}
+
+export function validateShuraCheckinInput(
+  raw: Record<string, unknown>,
+): { ok: true; data: ShuraCheckinInput } | { ok: false; error: string } {
+  const milestone = raw.milestone;
+  const orgKeptPromises = raw.org_kept_promises;
+  const personStewardshipNote =
+    typeof raw.person_stewardship_note === 'string'
+      ? raw.person_stewardship_note.trim().slice(0, 3000)
+      : '';
+  const blockersRemovedNote =
+    typeof raw.blockers_removed_note === 'string'
+      ? raw.blockers_removed_note.trim().slice(0, 3000)
+      : '';
+  const naseehahNote =
+    typeof raw.naseehah_note === 'string' ? raw.naseehah_note.trim().slice(0, 3000) : '';
+
+  if (typeof milestone !== 'string' || !SHURA_MILESTONES.includes(milestone as ShuraMilestone)) {
+    return { ok: false, error: 'invalid_milestone' };
+  }
+  if (typeof orgKeptPromises !== 'boolean') {
+    return { ok: false, error: 'invalid_org_kept_promises' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      milestone: milestone as ShuraMilestone,
+      org_kept_promises: orgKeptPromises,
+      person_stewardship_note: personStewardshipNote,
+      blockers_removed_note: blockersRemovedNote,
+      naseehah_note: naseehahNote,
+    },
+  };
+}
