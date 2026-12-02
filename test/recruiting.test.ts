@@ -119,5 +119,26 @@ describe('Recruiting & ATS (multi-tenant, public feed, Meet First, pipeline)', (
       },
     );
     expect(fbRes.status).toBe(201);
+
+    // Hire candidate -> creates person + onboarding tasks
+    const hireRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_alpha/candidates/${cand.id}/hire`,
+      {
+        method: 'POST',
+        headers: { authorization: tokenA, 'content-type': 'application/json' },
+        body: JSON.stringify({ start_date: '2026-12-15' }),
+      },
+    );
+    expect(hireRes.status).toBe(201);
+    const hired = (await hireRes.json()) as { person_id: string; stage: string };
+    expect(hired.stage).toBe('hired');
+    expect(hired.person_id).toMatch(/^emp_/);
+
+    // GDPR/KVKK right-to-erasure for candidate
+    const eraseRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_alpha/candidates/${cand.id}`,
+      { method: 'DELETE', headers: { authorization: tokenA } },
+    );
+    expect(eraseRes.status).toBe(200);
   });
 });

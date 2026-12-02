@@ -3,6 +3,7 @@ import { oidcAuth } from './auth/oidc';
 import { escHtml, renderPage } from './brand';
 import { type AppEnv, securityHeaders } from './http';
 import { pickLang, t } from './i18n';
+import { appUiRoutes } from './routes/app-ui';
 import { jobRoutes } from './routes/jobs';
 import { leaveRoutes } from './routes/leave';
 import { orgRoutes } from './routes/org';
@@ -34,6 +35,7 @@ app.get('/', (c) => {
 });
 
 app.route('/auth', oidcAuth);
+app.route('/', appUiRoutes);
 app.route('/', publicRoutes);
 app.route('/', jobRoutes);
 app.route('/', peopleRoutes);

@@ -74,11 +74,20 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     expect(policyRes.status).toBe(201);
     const policy = (await policyRes.json()) as { id: string };
 
-    await env.DB.prepare(
-      'INSERT INTO leave_balances (id, org_id, person_id, policy_id, year, entitled_days, used_days) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    )
-      .bind('lb_1', 'org_people', person.id, policy.id, 2026, 20, 0)
-      .run();
+    const setBalRes = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_people/leave/balances',
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          person_id: person.id,
+          policy_id: policy.id,
+          year: 2026,
+          entitled_days: 20,
+        }),
+      },
+    );
+    expect(setBalRes.status).toBe(201);
 
     const reqRes = await exports.default.fetch(
       'https://hr.2earl.com/v1/orgs/org_people/leave/requests',
@@ -117,6 +126,42 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     };
     expect(balances[0]?.remaining_days).toBe(17);
 
+    // Request and cancel a second leave request
+    const req2Res = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_people/leave/requests',
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          person_id: person.id,
+          policy_id: policy.id,
+          start_date: '2026-12-20',
+          end_date: '2026-12-21',
+          days: 2,
+          reason: 'Errand',
+        }),
+      },
+    );
+    const req2 = (await req2Res.json()) as { id: string };
+    const cancelRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/leave/requests/${req2.id}/cancel`,
+      { method: 'POST', headers: { authorization: token } },
+    );
+    expect(cancelRes.status).toBe(200);
+
+    // Person GDPR/KVKK data export
+    const exportRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/export`,
+      { headers: { authorization: token } },
+    );
+    expect(exportRes.status).toBe(200);
+    const exported = (await exportRes.json()) as {
+      onboarding_tasks: unknown[];
+      leave_requests: unknown[];
+    };
+    expect(exported.onboarding_tasks.length).toBeGreaterThan(0);
+    expect(exported.leave_requests.length).toBe(2);
+
     const verifyRes = await exports.default.fetch(
       'https://hr.2earl.com/v1/orgs/org_people/audit/verify',
       { headers: { authorization: token } },
@@ -124,6 +169,6 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     expect(verifyRes.status).toBe(200);
     const verify = (await verifyRes.json()) as { valid: boolean; count: number };
     expect(verify.valid).toBe(true);
-    expect(verify.count).toBeGreaterThanOrEqual(6);
+    expect(verify.count).toBeGreaterThanOrEqual(8);
   });
 });

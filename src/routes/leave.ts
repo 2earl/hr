@@ -228,3 +228,88 @@ leaveRoutes.post(
     return c.json({ id: requestId, status: decision, reviewed_at: now });
   },
 );
+
+leaveRoutes.post(
+  '/v1/orgs/:orgId/leave/balances',
+  requirePermission('hr:leave.approve'),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+
+    const personId = typeof body.person_id === 'string' ? body.person_id.trim() : '';
+    const policyId = typeof body.policy_id === 'string' ? body.policy_id.trim() : '';
+    const year = body.year;
+    const entitledDays = body.entitled_days;
+
+    if (!personId || !policyId) return problem(c, 422, 'invalid_ids');
+    if (typeof year !== 'number' || !Number.isInteger(year) || year < 2020 || year > 2100) {
+      return problem(c, 422, 'invalid_year');
+    }
+    if (
+      typeof entitledDays !== 'number' ||
+      !Number.isFinite(entitledDays) ||
+      entitledDays < 0 ||
+      entitledDays > 365
+    ) {
+      return problem(c, 422, 'invalid_entitled_days');
+    }
+
+    const id = newId('lb');
+    await c.env.DB.prepare(
+      `INSERT INTO leave_balances (id, org_id, person_id, policy_id, year, entitled_days, used_days)
+       VALUES (?, ?, ?, ?, ?, ?, 0)
+       ON CONFLICT(person_id, policy_id, year) DO UPDATE SET entitled_days = excluded.entitled_days`,
+    )
+      .bind(id, orgId, personId, policyId, year, entitledDays)
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: systemClock.now(),
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'leave.balance_set',
+      target_type: 'person',
+      target_id: personId,
+      detail: { policy_id: policyId, year, entitled_days: entitledDays },
+    });
+
+    return c.json(
+      { person_id: personId, policy_id: policyId, year, entitled_days: entitledDays },
+      201,
+    );
+  },
+);
+
+leaveRoutes.post(
+  '/v1/orgs/:orgId/leave/requests/:requestId/cancel',
+  requirePermission('hr:leave.write', { type: 'leave_request', param: 'requestId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const requestId = c.req.param('requestId');
+    const auth = getAuth(c);
+    const now = systemClock.now();
+
+    const res = await c.env.DB.prepare(
+      "UPDATE leave_requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'pending'",
+    )
+      .bind(now, requestId, orgId)
+      .run();
+
+    if (!res.meta.changes) return problem(c, 409, 'leave_request_not_pending');
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'leave.cancelled',
+      target_type: 'leave_request',
+      target_id: requestId,
+    });
+
+    return c.json({ id: requestId, status: 'cancelled', updated_at: now });
+  },
+);

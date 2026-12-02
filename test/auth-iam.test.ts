@@ -80,11 +80,23 @@ describe('2earl ecosystem auth, IAM & AccountEvents', () => {
       .find((c) => c.startsWith('__Host-hr_session='))!
       .split(';')[0]!;
 
+    const unauthApp = await exports.default.fetch('https://hr.2earl.com/app', {
+      redirect: 'manual',
+    });
+    expect(unauthApp.status).toBe(302);
+    expect(unauthApp.headers.get('location')).toBe('/auth/login?next=/app');
+
     const meRes = await exports.default.fetch('https://hr.2earl.com/auth/me', {
       headers: { cookie: sessionCookie },
     });
     expect(meRes.status).toBe(200);
     expect(await meRes.json()).toMatchObject({ user_id: 'usr_1', org_id: 'org_acme' });
+
+    const appRes = await exports.default.fetch('https://hr.2earl.com/app', {
+      headers: { cookie: sessionCookie },
+    });
+    expect(appRes.status).toBe(200);
+    expect(await appRes.text()).toContain('org_acme');
 
     // OIDC Back-Channel Logout
     const { publicKey, privateKey } = await generateKeyPair('ES256');

@@ -242,6 +242,42 @@ peopleRoutes.post(
   },
 );
 
+/** GDPR / KVKK data portability export for a person */
+peopleRoutes.get(
+  '/v1/orgs/:orgId/people/:personId/export',
+  requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const person = await c.env.DB.prepare('SELECT * FROM people WHERE id = ? AND org_id = ?')
+      .bind(personId, orgId)
+      .first<PersonRow>();
+    if (!person) return problem(c, 404, 'person_not_found');
+
+    const [tasks, balances, requests] = await c.env.DB.batch([
+      c.env.DB.prepare('SELECT * FROM onboarding_tasks WHERE org_id = ? AND person_id = ?').bind(
+        orgId,
+        personId,
+      ),
+      c.env.DB.prepare('SELECT * FROM leave_balances WHERE org_id = ? AND person_id = ?').bind(
+        orgId,
+        personId,
+      ),
+      c.env.DB.prepare('SELECT * FROM leave_requests WHERE org_id = ? AND person_id = ?').bind(
+        orgId,
+        personId,
+      ),
+    ]);
+
+    return c.json({
+      person,
+      onboarding_tasks: tasks?.results ?? [],
+      leave_balances: balances?.results ?? [],
+      leave_requests: requests?.results ?? [],
+    });
+  },
+);
+
 /** SCIM group sync for an organization */
 peopleRoutes.post('/v1/orgs/:orgId/scim/sync', requirePermission('hr:org.admin'), async (c) => {
   const orgId = c.req.param('orgId');

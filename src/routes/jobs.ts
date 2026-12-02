@@ -4,13 +4,14 @@ import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
 import { requirePermission } from '../authz';
 import { newId } from '../crypto';
+import { defaultOnboardingTasks } from '../domain/people';
 import {
   canTransitionCandidateStage,
   JOB_STATUSES,
   validateFeedbackInput,
   validateJobInput,
 } from '../domain/recruiting';
-import type { CandidateStage, JobStatus } from '../domain/types';
+import type { CandidateStage, JobStatus, PeopleEmploymentType } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
 
 export const jobRoutes = new Hono<AppEnv>();
@@ -315,5 +316,139 @@ jobRoutes.post(
     });
 
     return c.json({ id, candidate_id: candidateId, created_at: now }, 201);
+  },
+);
+
+/** Convert a candidate into an employee/contractor in People Directory with onboarding tasks */
+jobRoutes.post(
+  '/v1/orgs/:orgId/candidates/:candidateId/hire',
+  requirePermission('hr:people.write', { type: 'candidate', param: 'candidateId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const candidateId = c.req.param('candidateId');
+    const auth = getAuth(c);
+
+    const cand = await c.env.DB.prepare(
+      `SELECT c.id, c.full_name, c.email, c.stage, j.title AS job_title, j.department, j.employment_type
+       FROM candidates c
+       JOIN jobs j ON j.id = c.job_id
+       WHERE c.id = ? AND c.org_id = ?`,
+    )
+      .bind(candidateId, orgId)
+      .first<{
+        id: string;
+        full_name: string;
+        email: string;
+        stage: CandidateStage;
+        job_title: string;
+        department: string;
+        employment_type: string;
+      }>();
+    if (!cand) return problem(c, 404, 'candidate_not_found');
+
+    const body = (await readJson(c)) ?? {};
+    const startDate =
+      typeof body.start_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.start_date)
+        ? body.start_date
+        : new Date(systemClock.now() * 1000).toISOString().slice(0, 10);
+    const empType: PeopleEmploymentType =
+      cand.employment_type === 'contract'
+        ? 'contractor'
+        : (cand.employment_type as PeopleEmploymentType);
+
+    const now = systemClock.now();
+    const personId = newId('emp');
+
+    try {
+      await c.env.DB.prepare(
+        `INSERT INTO people
+           (id, org_id, full_name, email, title, department, employment_type, start_date, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'onboarding', ?, ?)`,
+      )
+        .bind(
+          personId,
+          orgId,
+          cand.full_name,
+          cand.email,
+          cand.job_title,
+          cand.department,
+          empType,
+          startDate,
+          now,
+          now,
+        )
+        .run();
+    } catch {
+      return problem(c, 409, 'person_already_exists');
+    }
+
+    const tasks = defaultOnboardingTasks(empType);
+    if (tasks.length > 0) {
+      await c.env.DB.batch(
+        tasks.map((task) =>
+          c.env.DB.prepare(
+            `INSERT INTO onboarding_tasks
+               (id, org_id, person_id, title, category, due_date, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          ).bind(newId('task'), orgId, personId, task.title, task.category, startDate, now),
+        ),
+      );
+    }
+
+    await c.env.DB.prepare(
+      "UPDATE candidates SET stage = 'hired', updated_at = ? WHERE id = ? AND org_id = ?",
+    )
+      .bind(now, candidateId, orgId)
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'candidate.hired',
+      target_type: 'candidate',
+      target_id: candidateId,
+      detail: { person_id: personId, tasks_created: tasks.length },
+    });
+
+    return c.json(
+      {
+        candidate_id: candidateId,
+        person_id: personId,
+        stage: 'hired',
+        onboarding_tasks: tasks.length,
+      },
+      201,
+    );
+  },
+);
+
+/** GDPR / KVKK right-to-erasure for a candidate */
+jobRoutes.delete(
+  '/v1/orgs/:orgId/candidates/:candidateId',
+  requirePermission('hr:org.admin', { type: 'candidate', param: 'candidateId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const candidateId = c.req.param('candidateId');
+    const auth = getAuth(c);
+    const now = systemClock.now();
+
+    const res = await c.env.DB.prepare('DELETE FROM candidates WHERE id = ? AND org_id = ?')
+      .bind(candidateId, orgId)
+      .run();
+    if (!res.meta.changes) return problem(c, 404, 'candidate_not_found');
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'candidate.erased',
+      target_type: 'candidate',
+      target_id: candidateId,
+    });
+
+    return c.json({ ok: true, id: candidateId });
   },
 );
