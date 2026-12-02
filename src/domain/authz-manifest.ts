@@ -119,7 +119,7 @@ export const HR_SERVICE_MANIFEST: ServiceAuthzManifest = {
         ],
       },
       'hr:people_admin': {
-        name: 'People & Compliance Admin',
+        name: 'People and Compliance Admin',
         assignable: 'org',
         privileged: true,
         permissions: [
