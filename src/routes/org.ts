@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { deleteOrganizationData, deleteUserData } from '../account-events';
 import { systemClock } from '../adapters/system';
 import { appendAudit, listAuditLogs, verifyAuditChain } from '../audit';
 import { requireAuth } from '../auth/oidc';
@@ -193,23 +192,6 @@ orgRoutes.post(
     return c.json({ ok: true, purged_candidates: res.meta.changes });
   },
 );
-
-/** Org lifecycle webhook endpoint (fallback for dynamic service registration in login) */
-orgRoutes.post('/v1/webhooks/login', async (c) => {
-  const body = await readJson(c);
-  if (!body) return problem(c, 400, 'invalid_json');
-  const now = systemClock.now();
-
-  if (body.event === 'user.deleted' && typeof body.userId === 'string') {
-    await deleteUserData(c.env, body.userId, now);
-    return c.json({ ok: true });
-  }
-  if (body.event === 'organization.deleted' && typeof body.orgId === 'string') {
-    await deleteOrganizationData(c.env, body.orgId, now);
-    return c.json({ ok: true });
-  }
-  return problem(c, 400, 'unsupported_event');
-});
 
 interface SaActor {
   userId: string;

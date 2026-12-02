@@ -148,7 +148,12 @@ oidcAuth.get('/callback', async (c) => {
   const tokenJson = await tokenRes.json<{ access_token?: string }>();
   if (!tokenJson.access_token) return problem(c, 401, 'token_exchange_failed');
 
-  const validated = await authServer.validateToken(c.env.RESOURCE, tokenJson.access_token);
+  let validated: Awaited<ReturnType<AuthServerBinding['validateToken']>>;
+  try {
+    validated = await authServer.validateToken(c.env.RESOURCE, tokenJson.access_token);
+  } catch {
+    return problem(c, 503, 'auth_unavailable');
+  }
   if (!validated) return problem(c, 401, 'invalid_token');
 
   const now = systemClock.now();
