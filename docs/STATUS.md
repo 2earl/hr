@@ -17,9 +17,9 @@
 | WP-09 | `2earl.com/careers` Integration & Service Accounts       | `done` | SA binding management + public feed apply_url & careers_url.        |
 | WP-10 | Naseehah Growth & Sincere Counsel Reviews                | `done` | Non-ranking, private Naseehah reviews + mutual person reflection.   |
 | WP-11 | Halal Payroll & Zakat-Ready Summaries                    | `done` | Compensation terms, monthly payroll summary, zero riba/late fees.   |
+| WP-12 | On-Premises / Self-Hosted Packaging                      | `done` | Pure domain barrel export, Node adapters, and SELF_HOSTING.md.      |
 
 ## Notes for the next session
 
-- `2earl/hr` is live at `https://hr.2earl.com/healthz` and `https://hr.2earl.com/v1/manifest.json`.
+- All Phase 1–3 roadmap Work Packages (`WP-01`–`WP-12`) are `done` and deployed at `https://hr.2earl.com`.
 - `2earl/login#135` registers `hr` in `login.2earl.com`; waiting for owner merge & deploy.
-- Remaining roadmap item: **WP-12** (On-Premises / Self-Hosted Packaging).
