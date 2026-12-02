@@ -214,6 +214,33 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     );
     expect(chkRes.status).toBe(201);
 
+    // WP-08: Seed TR & Hijri Eid holidays and auto-calculate leave days excluding Eid & weekends
+    const seedRes = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_people/leave/holidays/seed-tr',
+      { method: 'POST', headers: { authorization: token } },
+    );
+    expect(seedRes.status).toBe(201);
+
+    const eidLeaveRes = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_people/leave/requests',
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          person_id: person.id,
+          policy_id: policy.id,
+          start_date: '2026-03-19',
+          end_date: '2026-03-23',
+          reason: 'Family visit around Ramazan Bayrami',
+          compassionate: true,
+        }),
+      },
+    );
+    expect(eidLeaveRes.status).toBe(201);
+    const eidLeave = (await eidLeaveRes.json()) as { days: number; is_compassionate: boolean };
+    expect(eidLeave.days).toBe(2);
+    expect(eidLeave.is_compassionate).toBe(true);
+
     const verifyRes = await exports.default.fetch(
       'https://hr.2earl.com/v1/orgs/org_people/audit/verify',
       { headers: { authorization: token } },
@@ -221,6 +248,6 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     expect(verifyRes.status).toBe(200);
     const verify = (await verifyRes.json()) as { valid: boolean; count: number };
     expect(verify.valid).toBe(true);
-    expect(verify.count).toBeGreaterThanOrEqual(12);
+    expect(verify.count).toBeGreaterThanOrEqual(14);
   });
 });

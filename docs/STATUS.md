@@ -13,11 +13,11 @@
 | WP-05 | Adab-First Candidate Stewardship (No-Ghosting SLA)       | `done`    | Blind review, SLA overdue tracking, dignified TR/EN responses.      |
 | WP-06 | Firasah & Non-Obvious Signal Engine (Person Acquisition) | `done`    | Asymmetric prompts, markers, touchpoints, Shura mirror.             |
 | WP-07 | Amanah Covenants, 30/60/90-Day Shura & Trust Continuity  | `done`    | Mutual covenants, acknowledgements, 30/60/90-day Shura check-ins.   |
-| WP-08 | Adl Leave Equity & Hijri/National Holiday Calendars      | `planned` | Next up. Depends on WP-04.                                          |
-| WP-09 | `2earl.com/careers` Integration & Service Accounts       | `planned` | Depends on WP-02, WP-03.                                            |
+| WP-08 | Adl Leave Equity & Hijri/National Holiday Calendars      | `done`    | Holiday calendars, TR/Eid seeding, equitable working-day count.     |
+| WP-09 | `2earl.com/careers` Integration & Service Accounts       | `planned` | Next up. Depends on WP-02, WP-03.                                   |
 
 ## Notes for the next session
 
 - `2earl/hr` is live at `https://hr.2earl.com/healthz` and `https://hr.2earl.com/v1/manifest.json`.
 - `2earl/login#135` registers `hr` in `login.2earl.com`; waiting for owner merge & deploy.
-- Next implementation target: **WP-08** (Adl Leave Equity & Hijri/National Holiday Calendars).
+- Next implementation target: **WP-09** (`2earl.com/careers` Live Integration & Service Accounts).

@@ -5,6 +5,11 @@ import { requireAuth } from '../auth/oidc';
 import { requirePermission } from '../authz';
 import { newId } from '../crypto';
 import {
+  countWorkingLeaveDays,
+  DEFAULT_TR_HIJRI_HOLIDAYS,
+  validateHolidayInput,
+} from '../domain/holidays';
+import {
   computeRemainingLeaveDays,
   LEAVE_TYPES,
   validateLeaveRequestInput,
@@ -127,17 +132,33 @@ leaveRoutes.post(
     const body = await readJson(c);
     if (!body) return problem(c, 400, 'invalid_json');
 
-    const parsed = validateLeaveRequestInput(body);
+    let computedDays = body.days;
+    if (
+      computedDays === undefined &&
+      typeof body.start_date === 'string' &&
+      typeof body.end_date === 'string'
+    ) {
+      const hols = await c.env.DB.prepare(
+        'SELECT date FROM org_holidays WHERE org_id = ? AND date >= ? AND date <= ?',
+      )
+        .bind(orgId, body.start_date, body.end_date)
+        .all<{ date: string }>();
+      const holSet = new Set(hols.results.map((h) => h.date));
+      computedDays = countWorkingLeaveDays(body.start_date, body.end_date, holSet);
+    }
+
+    const parsed = validateLeaveRequestInput({ ...body, days: computedDays });
     if (!parsed.ok) return problem(c, 422, parsed.error);
 
     const d = parsed.data;
+    const isCompassionate = body.compassionate === true ? 1 : 0;
     const now = systemClock.now();
     const id = newId('lr');
 
     await c.env.DB.prepare(
       `INSERT INTO leave_requests
-         (id, org_id, person_id, policy_id, start_date, end_date, days, status, reason, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+         (id, org_id, person_id, policy_id, start_date, end_date, days, status, reason, is_compassionate, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -148,6 +169,7 @@ leaveRoutes.post(
         d.end_date,
         d.days,
         d.reason,
+        isCompassionate,
         now,
         now,
       )
@@ -161,10 +183,19 @@ leaveRoutes.post(
       action: 'leave.requested',
       target_type: 'leave_request',
       target_id: id,
-      detail: { person_id: d.person_id, days: d.days },
+      detail: { person_id: d.person_id, days: d.days, compassionate: isCompassionate === 1 },
     });
 
-    return c.json({ id, status: 'pending', created_at: now }, 201);
+    return c.json(
+      {
+        id,
+        days: d.days,
+        is_compassionate: isCompassionate === 1,
+        status: 'pending',
+        created_at: now,
+      },
+      201,
+    );
   },
 );
 
@@ -311,5 +342,88 @@ leaveRoutes.post(
     });
 
     return c.json({ id: requestId, status: 'cancelled', updated_at: now });
+  },
+);
+
+/** Org Hijri / National / Company Holiday Calendars */
+leaveRoutes.get('/v1/orgs/:orgId/leave/holidays', requirePermission('hr:leave.read'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const rows = await c.env.DB.prepare(
+    'SELECT * FROM org_holidays WHERE org_id = ? ORDER BY date ASC',
+  )
+    .bind(orgId)
+    .all();
+  return c.json({ holidays: rows.results });
+});
+
+leaveRoutes.post(
+  '/v1/orgs/:orgId/leave/holidays',
+  requirePermission('hr:leave.approve'),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+
+    const parsed = validateHolidayInput(body);
+    if (!parsed.ok) return problem(c, 422, parsed.error);
+
+    const now = systemClock.now();
+    const id = newId('hol');
+    const d = parsed.data;
+
+    await c.env.DB.prepare(
+      `INSERT INTO org_holidays (id, org_id, date, name, kind, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(org_id, date) DO UPDATE SET name = excluded.name, kind = excluded.kind`,
+    )
+      .bind(id, orgId, d.date, d.name, d.kind, now)
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'leave.holiday_set',
+      target_type: 'org',
+      target_id: orgId,
+      detail: { date: d.date, kind: d.kind },
+    });
+
+    return c.json({ id, date: d.date, name: d.name, kind: d.kind }, 201);
+  },
+);
+
+leaveRoutes.post(
+  '/v1/orgs/:orgId/leave/holidays/seed-tr',
+  requirePermission('hr:leave.approve'),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const now = systemClock.now();
+
+    await c.env.DB.batch(
+      DEFAULT_TR_HIJRI_HOLIDAYS.map((h) =>
+        c.env.DB.prepare(
+          `INSERT INTO org_holidays (id, org_id, date, name, kind, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(org_id, date) DO NOTHING`,
+        ).bind(newId('hol'), orgId, h.date, h.name, h.kind, now),
+      ),
+    );
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'leave.holidays_seeded',
+      target_type: 'org',
+      target_id: orgId,
+      detail: { count: DEFAULT_TR_HIJRI_HOLIDAYS.length },
+    });
+
+    return c.json({ ok: true, seeded: DEFAULT_TR_HIJRI_HOLIDAYS.length }, 201);
   },
 );
