@@ -11,6 +11,14 @@ import {
   validateFeedbackInput,
   validateJobInput,
 } from '../domain/recruiting';
+import {
+  CANDIDATE_MESSAGE_KINDS,
+  type CandidateMessageKind,
+  computeSlaDueAt,
+  isSlaOverdue,
+  redactCandidateForBlindReview,
+  renderCandidateTemplate,
+} from '../domain/stewardship';
 import type { CandidateStage, JobStatus, PeopleEmploymentType } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
 
@@ -32,6 +40,7 @@ interface JobRow {
   requirements: string;
   values_prompt: string;
   status: JobStatus;
+  blind_review: number;
   hiring_manager_id: string | null;
   published_at: number | null;
   created_by: string;
@@ -52,6 +61,9 @@ interface CandidateRow {
   stage: CandidateStage;
   source: string;
   consent_at: number;
+  last_responded_at: number | null;
+  sla_due_at: number | null;
+  closure_reason: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -84,13 +96,22 @@ jobRoutes.post('/v1/orgs/:orgId/jobs', requirePermission('hr:jobs.write'), async
   const slug = d.slug ?? id;
   const status: JobStatus = body.publish === true ? 'published' : 'draft';
   const publishedAt = status === 'published' ? now : null;
+  const orgRow = await c.env.DB.prepare('SELECT blind_review_default FROM orgs WHERE id = ?')
+    .bind(orgId)
+    .first<{ blind_review_default: number }>();
+  const blindReview =
+    typeof body.blind_review === 'boolean'
+      ? body.blind_review
+        ? 1
+        : 0
+      : (orgRow?.blind_review_default ?? 0);
 
   await c.env.DB.prepare(
     `INSERT INTO jobs
        (id, org_id, slug, title, department, location, employment_type, remote_policy,
-        description, requirements, values_prompt, status, hiring_manager_id, published_at,
-        created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        description, requirements, values_prompt, status, blind_review, hiring_manager_id,
+        published_at, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -105,6 +126,7 @@ jobRoutes.post('/v1/orgs/:orgId/jobs', requirePermission('hr:jobs.write'), async
       d.requirements ?? '',
       d.values_prompt ?? '',
       status,
+      blindReview,
       d.hiring_manager_id ?? null,
       publishedAt,
       auth.subject.id,
@@ -121,11 +143,19 @@ jobRoutes.post('/v1/orgs/:orgId/jobs', requirePermission('hr:jobs.write'), async
     action: 'job.created',
     target_type: 'job',
     target_id: id,
-    detail: { status },
+    detail: { status, blind_review: blindReview === 1 },
   });
 
   return c.json(
-    { id, org_id: orgId, slug, status, published_at: publishedAt, created_at: now },
+    {
+      id,
+      org_id: orgId,
+      slug,
+      status,
+      blind_review: blindReview === 1,
+      published_at: publishedAt,
+      created_at: now,
+    },
     201,
   );
 });
@@ -158,12 +188,14 @@ jobRoutes.patch(
     const title = typeof body.title === 'string' ? body.title.trim() : existing.title;
     const description =
       typeof body.description === 'string' ? body.description.trim() : existing.description;
+    const blindReview =
+      typeof body.blind_review === 'boolean' ? (body.blind_review ? 1 : 0) : existing.blind_review;
 
     await c.env.DB.prepare(
-      `UPDATE jobs SET title = ?, description = ?, status = ?, published_at = ?, updated_at = ?
+      `UPDATE jobs SET title = ?, description = ?, status = ?, blind_review = ?, published_at = ?, updated_at = ?
        WHERE id = ? AND org_id = ?`,
     )
-      .bind(title, description, nextStatus, publishedAt, now, jobId, orgId)
+      .bind(title, description, nextStatus, blindReview, publishedAt, now, jobId, orgId)
       .run();
 
     await appendAudit(c.env.DB, {
@@ -174,10 +206,16 @@ jobRoutes.patch(
       action: 'job.updated',
       target_type: 'job',
       target_id: jobId,
-      detail: { status: nextStatus },
+      detail: { status: nextStatus, blind_review: blindReview === 1 },
     });
 
-    return c.json({ id: jobId, status: nextStatus, published_at: publishedAt, updated_at: now });
+    return c.json({
+      id: jobId,
+      status: nextStatus,
+      blind_review: blindReview === 1,
+      published_at: publishedAt,
+      updated_at: now,
+    });
   },
 );
 
@@ -188,6 +226,13 @@ jobRoutes.get(
     const orgId = c.req.param('orgId');
     const jobId = c.req.param('jobId');
     const stage = c.req.query('stage');
+    const jobRow = await c.env.DB.prepare(
+      'SELECT blind_review FROM jobs WHERE id = ? AND org_id = ?',
+    )
+      .bind(jobId, orgId)
+      .first<{ blind_review: number }>();
+    const blind = jobRow?.blind_review === 1;
+    const now = systemClock.now();
 
     const stmt = stage
       ? c.env.DB.prepare(
@@ -198,7 +243,12 @@ jobRoutes.get(
         ).bind(orgId, jobId);
 
     const rows = await stmt.all<CandidateRow>();
-    return c.json({ candidates: rows.results });
+    return c.json({
+      candidates: rows.results.map((cand) => ({
+        ...redactCandidateForBlindReview(cand, blind),
+        sla_overdue: isSlaOverdue(cand.sla_due_at, cand.last_responded_at, cand.stage, now),
+      })),
+    });
   },
 );
 
@@ -450,5 +500,145 @@ jobRoutes.delete(
     });
 
     return c.json({ ok: true, id: candidateId });
+  },
+);
+
+/** List active candidates whose No-Ghosting SLA is overdue */
+jobRoutes.get(
+  '/v1/orgs/:orgId/candidates/overdue',
+  requirePermission('hr:candidates.read'),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const now = systemClock.now();
+    const rows = await c.env.DB.prepare(
+      `SELECT id, job_id, stage, sla_due_at, last_responded_at, created_at
+       FROM candidates
+       WHERE org_id = ? AND stage NOT IN ('hired', 'archived')
+         AND sla_due_at IS NOT NULL AND sla_due_at < ?
+         AND (last_responded_at IS NULL OR last_responded_at < sla_due_at)
+       ORDER BY sla_due_at ASC`,
+    )
+      .bind(orgId, now)
+      .all();
+
+    return c.json({ candidates: rows.results });
+  },
+);
+
+/** Send a dignified bilingual (TR/EN) response to a candidate and satisfy No-Ghosting SLA */
+jobRoutes.post(
+  '/v1/orgs/:orgId/candidates/:candidateId/respond',
+  requirePermission('hr:candidates.write', { type: 'candidate', param: 'candidateId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const candidateId = c.req.param('candidateId');
+    const auth = getAuth(c);
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+
+    const kind = body.kind;
+    if (
+      typeof kind !== 'string' ||
+      !CANDIDATE_MESSAGE_KINDS.includes(kind as CandidateMessageKind)
+    ) {
+      return problem(c, 422, 'invalid_message_kind');
+    }
+    const lang: 'tr' | 'en' = body.lang === 'en' ? 'en' : 'tr';
+    const customNote = typeof body.note === 'string' ? body.note.slice(0, 2000) : undefined;
+
+    const row = await c.env.DB.prepare(
+      `SELECT c.id, c.stage, j.title AS job_title, o.name AS org_name, o.response_sla_days
+       FROM candidates c
+       JOIN jobs j ON j.id = c.job_id
+       JOIN orgs o ON o.id = c.org_id
+       WHERE c.id = ? AND c.org_id = ?`,
+    )
+      .bind(candidateId, orgId)
+      .first<{
+        id: string;
+        stage: CandidateStage;
+        job_title: string;
+        org_name: string;
+        response_sla_days: number;
+      }>();
+    if (!row) return problem(c, 404, 'candidate_not_found');
+
+    const template = renderCandidateTemplate(
+      kind as CandidateMessageKind,
+      lang,
+      customNote !== undefined
+        ? { orgName: row.org_name, jobTitle: row.job_title, customNote }
+        : { orgName: row.org_name, jobTitle: row.job_title },
+    );
+
+    const now = systemClock.now();
+    const msgId = newId('cmsg');
+    const nextSla =
+      kind === 'dignified_closure' ? null : computeSlaDueAt(now, row.response_sla_days);
+    const nextStage: CandidateStage =
+      kind === 'dignified_closure' && body.archive !== false ? 'archived' : row.stage;
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO candidate_messages
+           (id, org_id, candidate_id, author_id, kind, lang, subject, body, sent_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        msgId,
+        orgId,
+        candidateId,
+        auth.subject.id,
+        kind,
+        lang,
+        template.subject,
+        template.body,
+        now,
+      ),
+      c.env.DB.prepare(
+        `UPDATE candidates
+         SET last_responded_at = ?, sla_due_at = ?, stage = ?, updated_at = ?
+         WHERE id = ? AND org_id = ?`,
+      ).bind(now, nextSla, nextStage, now, candidateId, orgId),
+    ]);
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'candidate.responded',
+      target_type: 'candidate',
+      target_id: candidateId,
+      detail: { kind, lang, stage: nextStage },
+    });
+
+    return c.json(
+      {
+        id: msgId,
+        candidate_id: candidateId,
+        kind,
+        lang,
+        stage: nextStage,
+        subject: template.subject,
+        body: template.body,
+        sent_at: now,
+      },
+      201,
+    );
+  },
+);
+
+jobRoutes.get(
+  '/v1/orgs/:orgId/candidates/:candidateId/messages',
+  requirePermission('hr:candidates.read', { type: 'candidate', param: 'candidateId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const candidateId = c.req.param('candidateId');
+    const rows = await c.env.DB.prepare(
+      'SELECT * FROM candidate_messages WHERE org_id = ? AND candidate_id = ? ORDER BY sent_at DESC',
+    )
+      .bind(orgId, candidateId)
+      .all();
+    return c.json({ messages: rows.results });
   },
 );

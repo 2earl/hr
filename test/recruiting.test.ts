@@ -141,4 +141,97 @@ describe('Recruiting & ATS (multi-tenant, public feed, Meet First, pipeline)', (
     );
     expect(eraseRes.status).toBe(200);
   });
+
+  it('enforces blind review redaction, tracks No-Ghosting SLA, and sends dignified TR/EN responses (WP-05)', async () => {
+    const jobRes = await exports.default.fetch('https://hr.2earl.com/v1/orgs/org_alpha/jobs', {
+      method: 'POST',
+      headers: { authorization: tokenA, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Product Steward',
+        department: 'Product',
+        location: 'Remote',
+        employment_type: 'full_time',
+        remote_policy: 'remote',
+        description: 'Steward human-centered products with adab and clarity.',
+        blind_review: true,
+        publish: true,
+      }),
+    });
+    expect(jobRes.status).toBe(201);
+    const job = (await jobRes.json()) as { id: string; blind_review: boolean };
+    expect(job.blind_review).toBe(true);
+
+    const applyRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/public/orgs/2earl/jobs/${job.id}/apply`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          full_name: 'Zeynep Demir',
+          email: 'zeynep@example.com',
+          meet_first_note: 'I care deeply about building trustworthy tools.',
+          consent: true,
+        }),
+      },
+    );
+    expect(applyRes.status).toBe(201);
+    const cand = (await applyRes.json()) as { id: string; sla_due_at: number };
+    expect(cand.sla_due_at).toBeGreaterThan(0);
+
+    // Blind review redacts name and email in meet_first stage
+    const listRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_alpha/jobs/${job.id}/candidates`,
+      { headers: { authorization: tokenA } },
+    );
+    const { candidates } = (await listRes.json()) as {
+      candidates: { id: string; full_name: string; email: string; sla_overdue: boolean }[];
+    };
+    expect(candidates[0]?.full_name).not.toBe('Zeynep Demir');
+    expect(candidates[0]?.email).toBe('redacted@blind-review');
+    expect(candidates[0]?.sla_overdue).toBe(false);
+
+    // Simulate SLA passing -> candidate appears in /candidates/overdue
+    await env.DB.prepare('UPDATE candidates SET sla_due_at = ? WHERE id = ?')
+      .bind(1000, cand.id)
+      .run();
+    const overdueRes = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_alpha/candidates/overdue',
+      { headers: { authorization: tokenA } },
+    );
+    expect(overdueRes.status).toBe(200);
+    const overdue = (await overdueRes.json()) as { candidates: { id: string }[] };
+    expect(overdue.candidates.map((c) => c.id)).toContain(cand.id);
+
+    // Send dignified Turkish acknowledgement -> clears overdue
+    const respondRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_alpha/candidates/${cand.id}/respond`,
+      {
+        method: 'POST',
+        headers: { authorization: tokenA, 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'acknowledgement', lang: 'tr' }),
+      },
+    );
+    expect(respondRes.status).toBe(201);
+    const msg = (await respondRes.json()) as { subject: string; body: string };
+    expect(msg.body).toContain('teşekkür ederiz');
+
+    const overdueAfter = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_alpha/candidates/overdue',
+      { headers: { authorization: tokenA } },
+    );
+    const overdueAfterJson = (await overdueAfter.json()) as { candidates: { id: string }[] };
+    expect(overdueAfterJson.candidates).toHaveLength(0);
+
+    // Dignified closure archives candidate
+    const closeRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_alpha/candidates/${cand.id}/respond`,
+      {
+        method: 'POST',
+        headers: { authorization: tokenA, 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'dignified_closure', lang: 'en' }),
+      },
+    );
+    expect(closeRes.status).toBe(201);
+    expect(await closeRes.json()).toMatchObject({ stage: 'archived' });
+  });
 });

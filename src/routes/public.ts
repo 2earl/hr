@@ -6,6 +6,7 @@ import { escHtml, renderPage } from '../brand';
 import { newId } from '../crypto';
 import { HR_SERVICE_MANIFEST } from '../domain/authz-manifest';
 import { validateCandidateApplication } from '../domain/recruiting';
+import { computeSlaDueAt } from '../domain/stewardship';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, problem, readJson } from '../http';
 import { pickLang, t } from '../i18n';
@@ -102,12 +103,13 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
   const id = newId('cand');
   const d = parsed.data;
   const initialStage = d.meet_first_note.length > 0 ? 'meet_first' : 'applied';
+  const slaDueAt = computeSlaDueAt(now, org.response_sla_days);
 
   await c.env.DB.prepare(
     `INSERT INTO candidates
        (id, org_id, job_id, full_name, email, phone, linkedin_url, portfolio_url,
-        meet_first_note, stage, source, consent_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'careers', ?, ?, ?)`,
+        meet_first_note, stage, source, consent_at, sla_due_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'careers', ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -121,6 +123,7 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
       d.meet_first_note,
       initialStage,
       now,
+      slaDueAt,
       now,
       now,
     )
@@ -137,7 +140,10 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
     detail: { job_id: job.id, stage: initialStage },
   });
 
-  return c.json({ id, job_id: job.id, stage: initialStage, created_at: now }, 201);
+  return c.json(
+    { id, job_id: job.id, stage: initialStage, sla_due_at: slaDueAt, created_at: now },
+    201,
+  );
 });
 
 /** Publicly readable HTML careers feed per org */

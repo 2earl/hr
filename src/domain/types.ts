@@ -30,6 +30,8 @@ export interface OrgRecord {
   scim_enabled: number;
   sso_enforced: number;
   retention_days: number;
+  response_sla_days: number;
+  blind_review_default: number;
   created_at: number;
   updated_at: number;
 }

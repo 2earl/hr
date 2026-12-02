@@ -84,12 +84,28 @@ orgRoutes.patch('/v1/orgs/:orgId/settings', requirePermission('hr:org.admin'), a
     body.retention_days <= 3650
       ? body.retention_days
       : existing.retention_days;
+  const responseSlaDays =
+    typeof body.response_sla_days === 'number' &&
+    Number.isInteger(body.response_sla_days) &&
+    body.response_sla_days >= 1 &&
+    body.response_sla_days <= 30
+      ? body.response_sla_days
+      : existing.response_sla_days;
+  const blindReviewDefault =
+    typeof body.blind_review_default === 'boolean'
+      ? body.blind_review_default
+        ? 1
+        : 0
+      : existing.blind_review_default;
 
   const now = systemClock.now();
   await c.env.DB.prepare(
-    'UPDATE orgs SET scim_enabled = ?, sso_enforced = ?, retention_days = ?, updated_at = ? WHERE id = ?',
+    `UPDATE orgs
+     SET scim_enabled = ?, sso_enforced = ?, retention_days = ?, response_sla_days = ?,
+         blind_review_default = ?, updated_at = ?
+     WHERE id = ?`,
   )
-    .bind(scimEnabled, ssoEnforced, retentionDays, now, orgId)
+    .bind(scimEnabled, ssoEnforced, retentionDays, responseSlaDays, blindReviewDefault, now, orgId)
     .run();
 
   await appendAudit(c.env.DB, {
@@ -104,6 +120,8 @@ orgRoutes.patch('/v1/orgs/:orgId/settings', requirePermission('hr:org.admin'), a
       scim_enabled: scimEnabled === 1,
       sso_enforced: ssoEnforced === 1,
       retention_days: retentionDays,
+      response_sla_days: responseSlaDays,
+      blind_review_default: blindReviewDefault === 1,
     },
   });
 
@@ -112,6 +130,8 @@ orgRoutes.patch('/v1/orgs/:orgId/settings', requirePermission('hr:org.admin'), a
     scim_enabled: scimEnabled === 1,
     sso_enforced: ssoEnforced === 1,
     retention_days: retentionDays,
+    response_sla_days: responseSlaDays,
+    blind_review_default: blindReviewDefault === 1,
     updated_at: now,
   });
 });
