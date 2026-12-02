@@ -1,0 +1,186 @@
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+import { defineConfig } from 'vitest/config';
+
+const loginStandIn = {
+  name: 'login',
+  modules: true,
+  compatibilityDate: '2026-11-01',
+  script: `
+    import { WorkerEntrypoint } from 'cloudflare:workers';
+
+    const state = {
+      down: false,
+      denyActions: new Set(),
+      boundaryActions: new Set(),
+      lastQuery: null,
+      jwks: null,
+      tokens: new Map(),
+    };
+
+    export class Authorization extends WorkerEntrypoint {
+      async check(q) {
+        if (state.down) throw new Error('login_down');
+        state.lastQuery = q;
+        const allowed = !state.denyActions.has(q.action) && !state.boundaryActions.has(q.action);
+        return { decision: allowed };
+      }
+      async explain(q) {
+        if (state.down) throw new Error('login_down');
+        state.lastQuery = q;
+        if (state.boundaryActions.has(q.action)) {
+          return {
+            allowed: false,
+            reason: 'boundary_blocked',
+            rbacAllowed: true,
+            iamDecision: 'neutral',
+            boundaryBlocked: true,
+            matchedPolicies: [{ id: 'pol_b', name: 'boundary', effect: 'deny', isBoundary: true }],
+            roles: ['hr:org_owner'],
+          };
+        }
+        if (state.denyActions.has(q.action)) {
+          return {
+            allowed: false,
+            reason: 'explicit_deny',
+            rbacAllowed: true,
+            iamDecision: 'deny',
+            boundaryBlocked: false,
+            matchedPolicies: [{ id: 'pol_d', name: 'deny', effect: 'deny', isBoundary: false }],
+            roles: ['hr:org_owner'],
+          };
+        }
+        return {
+          allowed: true,
+          reason: 'rbac_allow',
+          rbacAllowed: true,
+          iamDecision: 'allow',
+          boundaryBlocked: false,
+          matchedPolicies: [],
+          roles: ['hr:org_owner'],
+        };
+      }
+      async checkIam(q) {
+        if (state.down) throw new Error('login_down');
+        if (state.boundaryActions.has(q.action)) {
+          return {
+            decision: 'neutral',
+            boundaryBlocked: true,
+            matchedPolicies: [{ id: 'pol_b', name: 'boundary', effect: 'deny', isBoundary: true }],
+          };
+        }
+        if (state.denyActions.has(q.action)) {
+          return {
+            decision: 'deny',
+            boundaryBlocked: false,
+            matchedPolicies: [{ id: 'pol_d', name: 'deny', effect: 'deny', isBoundary: false }],
+          };
+        }
+        return { decision: 'allow', boundaryBlocked: false, matchedPolicies: [] };
+      }
+      async permissionsOf() {
+        if (state.down) throw new Error('login_down');
+        return { permissions: ['hr:jobs.read'], roles: ['hr:org_owner'], baseRole: 'owner' };
+      }
+      async enrol({ orgId }) {
+        return { status: 'active', enrolled: true, orgId };
+      }
+      async testReset() {
+        state.down = false;
+        state.denyActions.clear();
+        state.boundaryActions.clear();
+        state.lastQuery = null;
+      }
+      async testSetDown(v) { state.down = v; }
+      async testDeny(action) { state.denyActions.add(action); }
+      async testBoundary(action) { state.boundaryActions.add(action); }
+      async testLastQuery() { return state.lastQuery; }
+    }
+
+    export class OrganizationDirectory extends WorkerEntrypoint {
+      async membershipsOf() { return []; }
+      async roleOf() { return 'owner'; }
+      async members() { return []; }
+    }
+
+    export class OrganizationProvisioning extends WorkerEntrypoint {
+      async hasAddress() { return true; }
+      async create() { return { ok: true }; }
+    }
+
+    export class ServiceAccounts extends WorkerEntrypoint {
+      async list() { return { ok: true, accounts: [], scopes: [] }; }
+    }
+
+    export default class LoginWorker extends WorkerEntrypoint {
+      async validateToken(_resource, token) {
+        if (state.down) throw new Error('login_down');
+        // Format: t:<userId>:<orgId>:<scope1,scope2>
+        if (token.startsWith('t:')) {
+          const [, userId, orgId, scopesRaw] = token.split(':');
+          return {
+            userId,
+            clientId: 'test-client',
+            scope: scopesRaw ? scopesRaw.split(',') : ['hr:console'],
+            expiresAt: Math.floor(Date.now() / 1000) + 900,
+            props: { org: orgId || null, aal2At: Math.floor(Date.now() / 1000), sid: 'sid_test_1' },
+          };
+        }
+        return state.tokens.get(token) ?? null;
+      }
+      async validateRequest(resource, req) {
+        if (state.down) throw new Error('login_down');
+        const auth = req.authorization || '';
+        const token = auth.replace(/^(Bearer|DPoP) /i, '');
+        const v = await this.validateToken(resource, token);
+        if (!v) {
+          return {
+            ok: false,
+            error: 'invalid_token',
+            description: 'invalid',
+            wwwAuthenticate: 'Bearer error="invalid_token"',
+          };
+        }
+        return { ok: true, token: v };
+      }
+      async testSetJwks(jwks) {
+        state.jwks = jwks;
+      }
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === '/oauth/token') {
+          const body = await req.text();
+          const params = new URLSearchParams(body);
+          const code = params.get('code');
+          if (code === 'good_code') {
+            return Response.json({ access_token: 't:usr_1:org_acme:hr:console', token_type: 'Bearer' });
+          }
+          return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        }
+        if (url.pathname === '/.well-known/jwks.json') {
+          return Response.json(state.jwks ?? { keys: [] });
+        }
+        return new Response('not found', { status: 404 });
+      }
+    }
+  `,
+};
+
+export default defineConfig(async () => {
+  const migrations = await readD1Migrations('./migrations');
+  return {
+    plugins: [
+      cloudflareTest({
+        wrangler: { configPath: './wrangler.jsonc' },
+        miniflare: {
+          bindings: {
+            TEST_MIGRATIONS: migrations,
+          },
+          workers: [loginStandIn],
+        },
+      }),
+    ],
+    test: {
+      setupFiles: ['./test/apply-migrations.ts'],
+    },
+  };
+});

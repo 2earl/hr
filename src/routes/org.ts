@@ -1,0 +1,182 @@
+import { Hono } from 'hono';
+import { deleteOrganizationData, deleteUserData } from '../account-events';
+import { systemClock } from '../adapters/system';
+import { appendAudit, listAuditLogs, verifyAuditChain } from '../audit';
+import { requireAuth } from '../auth/oidc';
+import { enrolOrgInLogin, requirePermission } from '../authz';
+import { slugify } from '../domain/recruiting';
+import type { OrgRecord } from '../domain/types';
+import { type AppEnv, getAuth, problem, readJson } from '../http';
+
+export const orgRoutes = new Hono<AppEnv>();
+
+orgRoutes.use('/v1/orgs', requireAuth);
+orgRoutes.use('/v1/orgs/:orgId/settings', requireAuth);
+orgRoutes.use('/v1/orgs/:orgId/audit*', requireAuth);
+orgRoutes.use('/v1/orgs/:orgId/compliance/*', requireAuth);
+
+/** Enrol/initialize a 2earl organization in HR */
+orgRoutes.post('/v1/orgs', async (c) => {
+  const auth = getAuth(c);
+  const body = await readJson(c);
+  if (!body) return problem(c, 400, 'invalid_json');
+
+  const id = typeof body.id === 'string' ? body.id.trim() : '';
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const slug =
+    typeof body.slug === 'string' && body.slug.trim() ? slugify(body.slug) : slugify(name);
+
+  if (!/^org_[A-Za-z0-9_-]{1,60}$/.test(id)) return problem(c, 422, 'invalid_org_id');
+  if (name.length < 2 || name.length > 120) return problem(c, 422, 'invalid_name');
+  if (slug.length < 2) return problem(c, 422, 'invalid_slug');
+
+  const now = systemClock.now();
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO orgs (id, name, slug, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'active', ?, ?)`,
+    )
+      .bind(id, name, slug, now, now)
+      .run();
+  } catch {
+    return problem(c, 409, 'org_already_exists');
+  }
+
+  try {
+    await enrolOrgInLogin(c.env, id, auth.subject.id);
+  } catch {
+    // Non-fatal if login enrol requires platform permission or is already enrolled
+  }
+
+  await appendAudit(c.env.DB, {
+    org_id: id,
+    at: now,
+    actor_type: auth.subject.type,
+    actor_id: auth.subject.id,
+    action: 'org.enrolled',
+    target_type: 'org',
+    target_id: id,
+    detail: { slug },
+  });
+
+  return c.json({ id, name, slug, status: 'active', created_at: now }, 201);
+});
+
+orgRoutes.patch('/v1/orgs/:orgId/settings', requirePermission('hr:org.admin'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const auth = getAuth(c);
+  const existing = await c.env.DB.prepare('SELECT * FROM orgs WHERE id = ?')
+    .bind(orgId)
+    .first<OrgRecord>();
+  if (!existing) return problem(c, 404, 'org_not_found');
+
+  const body = await readJson(c);
+  if (!body) return problem(c, 400, 'invalid_json');
+
+  const scimEnabled =
+    typeof body.scim_enabled === 'boolean' ? (body.scim_enabled ? 1 : 0) : existing.scim_enabled;
+  const ssoEnforced =
+    typeof body.sso_enforced === 'boolean' ? (body.sso_enforced ? 1 : 0) : existing.sso_enforced;
+  const retentionDays =
+    typeof body.retention_days === 'number' &&
+    Number.isInteger(body.retention_days) &&
+    body.retention_days >= 30 &&
+    body.retention_days <= 3650
+      ? body.retention_days
+      : existing.retention_days;
+
+  const now = systemClock.now();
+  await c.env.DB.prepare(
+    'UPDATE orgs SET scim_enabled = ?, sso_enforced = ?, retention_days = ?, updated_at = ? WHERE id = ?',
+  )
+    .bind(scimEnabled, ssoEnforced, retentionDays, now, orgId)
+    .run();
+
+  await appendAudit(c.env.DB, {
+    org_id: orgId,
+    at: now,
+    actor_type: auth.subject.type,
+    actor_id: auth.subject.id,
+    action: 'org.settings_updated',
+    target_type: 'org',
+    target_id: orgId,
+    detail: {
+      scim_enabled: scimEnabled === 1,
+      sso_enforced: ssoEnforced === 1,
+      retention_days: retentionDays,
+    },
+  });
+
+  return c.json({
+    id: orgId,
+    scim_enabled: scimEnabled === 1,
+    sso_enforced: ssoEnforced === 1,
+    retention_days: retentionDays,
+    updated_at: now,
+  });
+});
+
+orgRoutes.get('/v1/orgs/:orgId/audit', requirePermission('hr:audit.read'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const limit = Number(c.req.query('limit') ?? '100');
+  const logs = await listAuditLogs(c.env.DB, orgId, Number.isFinite(limit) ? limit : 100);
+  return c.json({ logs });
+});
+
+orgRoutes.get('/v1/orgs/:orgId/audit/verify', requirePermission('hr:audit.read'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const result = await verifyAuditChain(c.env.DB, orgId);
+  return c.json(result);
+});
+
+/** GDPR/KVKK data retention purge for archived candidates */
+orgRoutes.post(
+  '/v1/orgs/:orgId/compliance/retention',
+  requirePermission('hr:org.admin'),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const org = await c.env.DB.prepare('SELECT retention_days FROM orgs WHERE id = ?')
+      .bind(orgId)
+      .first<{ retention_days: number }>();
+    if (!org) return problem(c, 404, 'org_not_found');
+
+    const now = systemClock.now();
+    const cutoff = now - org.retention_days * 86400;
+    const res = await c.env.DB.prepare(
+      "DELETE FROM candidates WHERE org_id = ? AND stage = 'archived' AND updated_at < ?",
+    )
+      .bind(orgId, cutoff)
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'compliance.retention_executed',
+      target_type: 'org',
+      target_id: orgId,
+      detail: { purged_candidates: res.meta.changes },
+    });
+
+    return c.json({ ok: true, purged_candidates: res.meta.changes });
+  },
+);
+
+/** Org lifecycle webhook endpoint (fallback for dynamic service registration in login) */
+orgRoutes.post('/v1/webhooks/login', async (c) => {
+  const body = await readJson(c);
+  if (!body) return problem(c, 400, 'invalid_json');
+  const now = systemClock.now();
+
+  if (body.event === 'user.deleted' && typeof body.userId === 'string') {
+    await deleteUserData(c.env, body.userId, now);
+    return c.json({ ok: true });
+  }
+  if (body.event === 'organization.deleted' && typeof body.orgId === 'string') {
+    await deleteOrganizationData(c.env, body.orgId, now);
+    return c.json({ ok: true });
+  }
+  return problem(c, 400, 'unsupported_event');
+});

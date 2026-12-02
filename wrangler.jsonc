@@ -1,0 +1,53 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hr",
+  // The 2earl Cloudflare account. An identifier, not a credential; deploys need only the token.
+  "account_id": "304c2b77d734c688c8309d5a535f561a",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  // Creates the DNS record and route for the hostname on deploy (EU-hosted, GDPR & KVKK compliant).
+  "routes": [{ "pattern": "hr.2earl.com", "custom_domain": true }],
+  "preview_urls": false,
+
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 },
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hr",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+
+  // 2earl ecosystem bindings against login.2earl.com
+  "services": [
+    { "binding": "AUTH_SERVER", "service": "login" },
+    {
+      "binding": "AUTHZ",
+      "service": "login",
+      "entrypoint": "Authorization",
+      "props": { "service": "hr" },
+    },
+    { "binding": "ORGS", "service": "login", "entrypoint": "OrganizationDirectory" },
+    { "binding": "PROVISION", "service": "login", "entrypoint": "OrganizationProvisioning" },
+    {
+      "binding": "SA",
+      "service": "login",
+      "entrypoint": "ServiceAccounts",
+      "props": { "service": "hr" },
+    },
+  ],
+
+  "vars": {
+    "ORIGIN": "https://hr.2earl.com",
+    "RESOURCE": "https://hr.2earl.com",
+    "LOGIN_ORIGIN": "https://login.2earl.com",
+  },
+}

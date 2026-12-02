@@ -1,0 +1,199 @@
+import type { MiddlewareHandler } from 'hono';
+import type { HrPermission } from './domain/authz-manifest';
+import { type AppEnv, problem } from './http';
+
+export interface Subject {
+  type: 'user' | 'service_account';
+  id: string;
+}
+
+export interface ResourceRef {
+  type: string;
+  id: string;
+}
+
+export interface AuthzContext {
+  scopes?: readonly string[];
+  aal2At?: number | null;
+  ip?: string | null;
+}
+
+export interface CheckQuery {
+  subject: Subject;
+  action: HrPermission;
+  orgId?: string | null;
+  resource?: ResourceRef;
+  context?: AuthzContext;
+}
+
+export interface MatchedPolicy {
+  id: string;
+  name: string;
+  effect: 'allow' | 'deny';
+  isBoundary: boolean;
+}
+
+export interface CheckExplanation {
+  allowed: boolean;
+  reason:
+    | 'explicit_deny'
+    | 'boundary_blocked'
+    | 'scope_limited'
+    | 'rbac_allow'
+    | 'iam_allow'
+    | 'not_granted';
+  rbacAllowed: boolean;
+  iamDecision: 'allow' | 'deny' | 'neutral';
+  boundaryBlocked: boolean;
+  matchedPolicies: MatchedPolicy[];
+  roles: string[];
+}
+
+export interface IamEvaluation {
+  decision: 'allow' | 'deny' | 'neutral';
+  boundaryBlocked: boolean;
+  matchedPolicies: MatchedPolicy[];
+}
+
+interface AuthzBinding {
+  check(q: CheckQuery): Promise<{ decision: boolean }>;
+  explain(q: CheckQuery): Promise<CheckExplanation>;
+  checkIam(q: CheckQuery): Promise<IamEvaluation>;
+  permissionsOf(q: { subject: Subject; orgId?: string | null; context?: AuthzContext }): Promise<{
+    permissions: string[];
+    scoped?: Record<string, string[]>;
+    roles: string[];
+    baseRole: string | null;
+  }>;
+  customer?(q: {
+    orgId: string;
+  }): Promise<{ status: 'active' | 'suspended'; name: string; since: number } | null>;
+  enrol?(q: {
+    orgId: string;
+    by: string;
+  }): Promise<{ status: 'active' | 'suspended'; enrolled: boolean }>;
+}
+
+export class AuthzUnavailable extends Error {
+  constructor() {
+    super('authz_unavailable');
+  }
+}
+
+function getAuthz(env: Env): AuthzBinding {
+  return env.AUTHZ as unknown as AuthzBinding;
+}
+
+export async function explainAuthz(env: Env, query: CheckQuery): Promise<CheckExplanation> {
+  try {
+    return await getAuthz(env).explain(query);
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
+export async function checkIam(env: Env, query: CheckQuery): Promise<IamEvaluation> {
+  try {
+    return await getAuthz(env).checkIam(query);
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
+export async function checkPermission(env: Env, query: CheckQuery): Promise<boolean> {
+  try {
+    const res = await getAuthz(env).check(query);
+    return res.decision;
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
+export async function permissionsOf(
+  env: Env,
+  subject: Subject,
+  orgId: string | null,
+  context: AuthzContext = {},
+): Promise<{ permissions: Set<string>; roles: string[] }> {
+  try {
+    const res = await getAuthz(env).permissionsOf({ subject, orgId, context });
+    return { permissions: new Set(res.permissions), roles: res.roles };
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
+export async function enrolOrgInLogin(
+  env: Env,
+  orgId: string,
+  by: string,
+): Promise<{ status: 'active' | 'suspended'; enrolled: boolean } | null> {
+  const binding = getAuthz(env);
+  if (typeof binding.enrol !== 'function') return null;
+  try {
+    return await binding.enrol({ orgId, by });
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
+/**
+ * Enforces an HR permission via login's `Authorization` Service Binding (`explain` + `checkIam`).
+ * Fails closed with HTTP 503 if `AUTHZ` is unreachable.
+ */
+export function requirePermission(
+  action: HrPermission,
+  resourceFromParam?: { type: string; param: string },
+): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const auth = c.get('auth');
+    if (!auth) return problem(c, 401, 'unauthorized');
+
+    const orgId = c.req.param('orgId') ?? auth.orgId;
+    if (!orgId) return problem(c, 400, 'missing_org_id');
+    if (auth.orgId && auth.orgId !== orgId) return problem(c, 403, 'org_mismatch');
+
+    const resourceId = resourceFromParam ? c.req.param(resourceFromParam.param) : undefined;
+    const resource: ResourceRef | undefined =
+      resourceFromParam && resourceId
+        ? { type: resourceFromParam.type, id: resourceId }
+        : undefined;
+
+    const query: CheckQuery = {
+      subject: auth.subject,
+      action,
+      orgId,
+      context: {
+        scopes: auth.scopes,
+        aal2At: auth.aal2At,
+        ip: auth.ip,
+      },
+    };
+    if (resource) query.resource = resource;
+
+    try {
+      const [explanation, iam] = await Promise.all([
+        explainAuthz(c.env, query),
+        checkIam(c.env, query),
+      ]);
+      if (!explanation.allowed || iam.decision === 'deny' || iam.boundaryBlocked) {
+        return c.json(
+          {
+            error: 'forbidden',
+            reason: iam.boundaryBlocked
+              ? 'boundary_blocked'
+              : iam.decision === 'deny'
+                ? 'explicit_deny'
+                : explanation.reason,
+          },
+          403,
+        );
+      }
+    } catch (err) {
+      if (err instanceof AuthzUnavailable) return problem(c, 503, 'auth_unavailable');
+      return problem(c, 503, 'auth_unavailable');
+    }
+
+    await next();
+  };
+}

@@ -1,0 +1,291 @@
+import { Hono } from 'hono';
+import { systemClock } from '../adapters/system';
+import { appendAudit } from '../audit';
+import { requireAuth } from '../auth/oidc';
+import { requirePermission } from '../authz';
+import { newId } from '../crypto';
+import { defaultOnboardingTasks, PERSON_STATUSES, validatePersonInput } from '../domain/people';
+import type { PersonStatus } from '../domain/types';
+import { type AppEnv, getAuth, problem, readJson } from '../http';
+
+export const peopleRoutes = new Hono<AppEnv>();
+
+peopleRoutes.use('/v1/orgs/:orgId/people*', requireAuth);
+peopleRoutes.use('/v1/orgs/:orgId/scim*', requireAuth);
+
+interface PersonRow {
+  id: string;
+  org_id: string;
+  user_id: string | null;
+  scim_external_id: string | null;
+  scim_groups_json: string;
+  full_name: string;
+  email: string;
+  title: string;
+  department: string;
+  employment_type: string;
+  manager_id: string | null;
+  start_date: string;
+  status: PersonStatus;
+  created_at: number;
+  updated_at: number;
+}
+
+peopleRoutes.get('/v1/orgs/:orgId/people', requirePermission('hr:people.read'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const status = c.req.query('status');
+  const department = c.req.query('department');
+
+  let sql = 'SELECT * FROM people WHERE org_id = ?';
+  const binds: unknown[] = [orgId];
+  if (status) {
+    sql += ' AND status = ?';
+    binds.push(status);
+  }
+  if (department) {
+    sql += ' AND department = ?';
+    binds.push(department);
+  }
+  sql += ' ORDER BY full_name ASC';
+
+  const rows = await c.env.DB.prepare(sql)
+    .bind(...binds)
+    .all<PersonRow>();
+  return c.json({ people: rows.results });
+});
+
+peopleRoutes.post('/v1/orgs/:orgId/people', requirePermission('hr:people.write'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const auth = getAuth(c);
+  const body = await readJson(c);
+  if (!body) return problem(c, 400, 'invalid_json');
+
+  const parsed = validatePersonInput(body);
+  if (!parsed.ok) return problem(c, 422, parsed.error);
+
+  const now = systemClock.now();
+  const id = newId('emp');
+  const d = parsed.data;
+  const scimGroupsJson = JSON.stringify(d.scim_groups ?? []);
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO people
+         (id, org_id, user_id, scim_external_id, scim_groups_json, full_name, email, title,
+          department, employment_type, manager_id, start_date, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'onboarding', ?, ?)`,
+    )
+      .bind(
+        id,
+        orgId,
+        d.user_id ?? null,
+        d.scim_external_id ?? null,
+        scimGroupsJson,
+        d.full_name,
+        d.email,
+        d.title,
+        d.department,
+        d.employment_type,
+        d.manager_id ?? null,
+        d.start_date,
+        now,
+        now,
+      )
+      .run();
+  } catch {
+    return problem(c, 409, 'person_already_exists');
+  }
+
+  const tasks = defaultOnboardingTasks(d.employment_type);
+  if (tasks.length > 0) {
+    await c.env.DB.batch(
+      tasks.map((task) =>
+        c.env.DB.prepare(
+          `INSERT INTO onboarding_tasks
+             (id, org_id, person_id, title, category, due_date, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(newId('task'), orgId, id, task.title, task.category, d.start_date, now),
+      ),
+    );
+  }
+
+  await appendAudit(c.env.DB, {
+    org_id: orgId,
+    at: now,
+    actor_type: auth.subject.type,
+    actor_id: auth.subject.id,
+    action: 'person.created',
+    target_type: 'person',
+    target_id: id,
+    detail: { employment_type: d.employment_type, tasks_created: tasks.length },
+  });
+
+  return c.json(
+    { id, org_id: orgId, status: 'onboarding', onboarding_tasks: tasks.length, created_at: now },
+    201,
+  );
+});
+
+peopleRoutes.patch(
+  '/v1/orgs/:orgId/people/:personId',
+  requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const auth = getAuth(c);
+
+    const existing = await c.env.DB.prepare('SELECT * FROM people WHERE id = ? AND org_id = ?')
+      .bind(personId, orgId)
+      .first<PersonRow>();
+    if (!existing) return problem(c, 404, 'person_not_found');
+
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+
+    const nextStatus =
+      typeof body.status === 'string' && PERSON_STATUSES.includes(body.status as PersonStatus)
+        ? (body.status as PersonStatus)
+        : existing.status;
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : existing.title;
+    const department =
+      typeof body.department === 'string'
+        ? body.department.trim().slice(0, 80)
+        : existing.department;
+    const managerId =
+      body.manager_id === null
+        ? null
+        : typeof body.manager_id === 'string'
+          ? body.manager_id.trim()
+          : existing.manager_id;
+    const userId =
+      body.user_id === null
+        ? null
+        : typeof body.user_id === 'string'
+          ? body.user_id.trim()
+          : existing.user_id;
+    const scimGroupsJson = Array.isArray(body.scim_groups)
+      ? JSON.stringify(
+          body.scim_groups.filter((g): g is string => typeof g === 'string' && g.trim().length > 0),
+        )
+      : existing.scim_groups_json;
+
+    const now = systemClock.now();
+    await c.env.DB.prepare(
+      `UPDATE people
+       SET title = ?, department = ?, manager_id = ?, user_id = ?, scim_groups_json = ?, status = ?, updated_at = ?
+       WHERE id = ? AND org_id = ?`,
+    )
+      .bind(title, department, managerId, userId, scimGroupsJson, nextStatus, now, personId, orgId)
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'person.updated',
+      target_type: 'person',
+      target_id: personId,
+      detail: { status: nextStatus },
+    });
+
+    return c.json({ id: personId, status: nextStatus, updated_at: now });
+  },
+);
+
+peopleRoutes.get(
+  '/v1/orgs/:orgId/people/:personId/onboarding',
+  requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const rows = await c.env.DB.prepare(
+      'SELECT * FROM onboarding_tasks WHERE org_id = ? AND person_id = ? ORDER BY created_at ASC',
+    )
+      .bind(orgId, personId)
+      .all();
+    return c.json({ tasks: rows.results });
+  },
+);
+
+peopleRoutes.post(
+  '/v1/orgs/:orgId/people/:personId/onboarding/:taskId/complete',
+  requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const taskId = c.req.param('taskId');
+    const auth = getAuth(c);
+    const now = systemClock.now();
+
+    const res = await c.env.DB.prepare(
+      `UPDATE onboarding_tasks SET completed_at = ?, completed_by = ?
+       WHERE id = ? AND person_id = ? AND org_id = ? AND completed_at IS NULL`,
+    )
+      .bind(now, auth.subject.id, taskId, personId, orgId)
+      .run();
+
+    if (!res.meta.changes) return problem(c, 404, 'task_not_found');
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'onboarding.task_completed',
+      target_type: 'person',
+      target_id: personId,
+      detail: { task_id: taskId },
+    });
+
+    return c.json({ id: taskId, completed_at: now });
+  },
+);
+
+/** SCIM group sync for an organization */
+peopleRoutes.post('/v1/orgs/:orgId/scim/sync', requirePermission('hr:org.admin'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const auth = getAuth(c);
+  const body = await readJson(c);
+  if (!body || !Array.isArray(body.members)) return problem(c, 400, 'invalid_scim_payload');
+
+  const now = systemClock.now();
+  let updated = 0;
+
+  for (const m of body.members) {
+    if (!m || typeof m !== 'object') continue;
+    const item = m as Record<string, unknown>;
+    const userId = typeof item.user_id === 'string' ? item.user_id : null;
+    const email = typeof item.email === 'string' ? item.email.toLowerCase() : null;
+    const groups = Array.isArray(item.groups)
+      ? item.groups.filter((g): g is string => typeof g === 'string')
+      : [];
+
+    if (!userId && !email) continue;
+    const res = userId
+      ? await c.env.DB.prepare(
+          'UPDATE people SET scim_groups_json = ?, updated_at = ? WHERE org_id = ? AND user_id = ?',
+        )
+          .bind(JSON.stringify(groups), now, orgId, userId)
+          .run()
+      : await c.env.DB.prepare(
+          'UPDATE people SET scim_groups_json = ?, updated_at = ? WHERE org_id = ? AND email = ?',
+        )
+          .bind(JSON.stringify(groups), now, orgId, email)
+          .run();
+    updated += res.meta.changes;
+  }
+
+  await appendAudit(c.env.DB, {
+    org_id: orgId,
+    at: now,
+    actor_type: auth.subject.type,
+    actor_id: auth.subject.id,
+    action: 'scim.synced',
+    target_type: 'org',
+    target_id: orgId,
+    detail: { updated },
+  });
+
+  return c.json({ ok: true, updated });
+});
