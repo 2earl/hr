@@ -234,4 +234,101 @@ describe('Recruiting & ATS (multi-tenant, public feed, Meet First, pipeline)', (
     expect(closeRes.status).toBe(201);
     expect(await closeRes.json()).toMatchObject({ stage: 'archived' });
   });
+
+  it('provides internal Firasah prompts, records behavioral markers & touchpoints, and builds Shura mirror (WP-06)', async () => {
+    const promptsRes = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_alpha/firasah/prompts',
+      { headers: { authorization: tokenA } },
+    );
+    expect(promptsRes.status).toBe(200);
+    const { prompts } = (await promptsRes.json()) as {
+      prompts: { id: string; firasah_lens: string }[];
+    };
+    expect(prompts.map((p) => p.id)).toContain('unwatched_flaw');
+    expect(prompts[0]?.firasah_lens.length).toBeGreaterThan(10);
+
+    const jobRes = await exports.default.fetch('https://hr.2earl.com/v1/orgs/org_alpha/jobs', {
+      method: 'POST',
+      headers: { authorization: tokenA, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Trust Steward',
+        department: 'Operations',
+        location: 'Istanbul',
+        employment_type: 'full_time',
+        remote_policy: 'hybrid',
+        description: 'Steward operations with amanah and hikmat.',
+        publish: true,
+      }),
+    });
+    const job = (await jobRes.json()) as { id: string };
+
+    const applyRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/public/orgs/2earl/jobs/${job.id}/apply`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          full_name: 'Bilal Aydin',
+          email: 'bilal@example.com',
+          meet_first_note: 'I believe in quiet reliability and owning mistakes.',
+          consent: true,
+        }),
+      },
+    );
+    const cand = (await applyRes.json()) as { id: string };
+
+    // Record structured feedback with Firasah behavioral markers
+    const fbRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_alpha/candidates/${cand.id}/feedback`,
+      {
+        method: 'POST',
+        headers: { authorization: tokenA, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          stage: 'meet_first',
+          score: 5,
+          recommendation: 'strong_yes',
+          notes: 'Spoke fairly about previous team; owned a past mistake.',
+          credit_posture: 'generous_we',
+          blame_posture: 'owns_mistakes',
+          correction_response: 'truth_seeking',
+          ghiba_restraint: 'fair_and_dignified',
+        }),
+      },
+    );
+    expect(fbRes.status).toBe(201);
+
+    // Log coordinator Adab touchpoint + kept micro-commitment
+    const tpRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_alpha/candidates/${cand.id}/touchpoints`,
+      {
+        method: 'POST',
+        headers: { authorization: tokenA, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          context: 'coordinator',
+          promise_kept: true,
+          adab_signal: 'humble_respectful',
+          note: 'Courteous with scheduling coordinator and sent requested sample on time.',
+        }),
+      },
+    );
+    expect(tpRes.status).toBe(201);
+
+    // Build human-only Shura mirror
+    const mirrorRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_alpha/candidates/${cand.id}/shura-mirror`,
+      { headers: { authorization: tokenA } },
+    );
+    expect(mirrorRes.status).toBe(200);
+    const { mirror } = (await mirrorRes.json()) as {
+      mirror: {
+        decision_authority: string;
+        markers: { ghiba_restraint: Record<string, number> };
+        touchpoints: { promises_kept: number; adab_signals: Record<string, number> };
+      };
+    };
+    expect(mirror.decision_authority).toBe('human_shura_only');
+    expect(mirror.markers.ghiba_restraint['fair_and_dignified']).toBe(1);
+    expect(mirror.touchpoints.promises_kept).toBe(1);
+    expect(mirror.touchpoints.adab_signals['humble_respectful']).toBe(1);
+  });
 });

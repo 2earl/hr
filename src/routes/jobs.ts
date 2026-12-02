@@ -4,6 +4,12 @@ import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
 import { requirePermission } from '../authz';
 import { newId } from '../crypto';
+import {
+  ASYMMETRIC_PROMPTS,
+  buildShuraMirror,
+  validateFirasahMarkers,
+  validateTouchpointInput,
+} from '../domain/firasah';
 import { defaultOnboardingTasks } from '../domain/people';
 import {
   canTransitionCandidateStage,
@@ -26,6 +32,7 @@ export const jobRoutes = new Hono<AppEnv>();
 
 jobRoutes.use('/v1/orgs/:orgId/jobs*', requireAuth);
 jobRoutes.use('/v1/orgs/:orgId/candidates*', requireAuth);
+jobRoutes.use('/v1/orgs/:orgId/firasah*', requireAuth);
 
 interface JobRow {
   id: string;
@@ -331,15 +338,19 @@ jobRoutes.post(
     if (!body) return problem(c, 400, 'invalid_json');
     const parsed = validateFeedbackInput(body);
     if (!parsed.ok) return problem(c, 422, parsed.error);
+    const markers = validateFirasahMarkers(body);
+    if (!markers.ok) return problem(c, 422, markers.error);
 
     const now = systemClock.now();
     const id = newId('fb');
     const d = parsed.data;
+    const m = markers.data;
 
     await c.env.DB.prepare(
       `INSERT INTO candidate_feedback
-         (id, org_id, candidate_id, author_id, stage, score, recommendation, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, org_id, candidate_id, author_id, stage, score, recommendation, notes,
+          credit_posture, blame_posture, correction_response, ghiba_restraint, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -350,6 +361,10 @@ jobRoutes.post(
         d.score,
         d.recommendation,
         d.notes,
+        m.credit_posture ?? null,
+        m.blame_posture ?? null,
+        m.correction_response ?? null,
+        m.ghiba_restraint ?? null,
         now,
       )
       .run();
@@ -640,5 +655,114 @@ jobRoutes.get(
       .bind(orgId, candidateId)
       .all();
     return c.json({ messages: rows.results });
+  },
+);
+
+/** Internal Asymmetric Dilemma Prompt Library (never exposed on public feeds) */
+jobRoutes.get('/v1/orgs/:orgId/firasah/prompts', requirePermission('hr:jobs.read'), (c) =>
+  c.json({ prompts: ASYMMETRIC_PROMPTS }),
+);
+
+/** Log coordinator / admin Adab Touchpoint Note or micro-commitment observation */
+jobRoutes.post(
+  '/v1/orgs/:orgId/candidates/:candidateId/touchpoints',
+  requirePermission('hr:candidates.write', { type: 'candidate', param: 'candidateId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const candidateId = c.req.param('candidateId');
+    const auth = getAuth(c);
+
+    const candidate = await c.env.DB.prepare(
+      'SELECT id FROM candidates WHERE id = ? AND org_id = ?',
+    )
+      .bind(candidateId, orgId)
+      .first<{ id: string }>();
+    if (!candidate) return problem(c, 404, 'candidate_not_found');
+
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+    const parsed = validateTouchpointInput(body);
+    if (!parsed.ok) return problem(c, 422, parsed.error);
+
+    const now = systemClock.now();
+    const id = newId('ftp');
+    const d = parsed.data;
+    const promiseVal = d.promise_kept === null ? null : d.promise_kept ? 1 : 0;
+
+    await c.env.DB.prepare(
+      `INSERT INTO firasah_touchpoints
+         (id, org_id, candidate_id, observer_id, context, promise_kept, adab_signal, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        id,
+        orgId,
+        candidateId,
+        auth.subject.id,
+        d.context,
+        promiseVal,
+        d.adab_signal,
+        d.note,
+        now,
+      )
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'firasah.touchpoint_logged',
+      target_type: 'candidate',
+      target_id: candidateId,
+      detail: { context: d.context, adab_signal: d.adab_signal, promise_kept: d.promise_kept },
+    });
+
+    return c.json({ id, candidate_id: candidateId, created_at: now }, 201);
+  },
+);
+
+/** Cross-stage Shura synthesis mirror for human-only deliberation */
+jobRoutes.get(
+  '/v1/orgs/:orgId/candidates/:candidateId/shura-mirror',
+  requirePermission('hr:candidates.read', { type: 'candidate', param: 'candidateId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const candidateId = c.req.param('candidateId');
+
+    const cand = await c.env.DB.prepare(
+      'SELECT id, stage, meet_first_note FROM candidates WHERE id = ? AND org_id = ?',
+    )
+      .bind(candidateId, orgId)
+      .first<{ id: string; stage: string; meet_first_note: string }>();
+    if (!cand) return problem(c, 404, 'candidate_not_found');
+
+    const [fbRes, tpRes] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT credit_posture, blame_posture, correction_response, ghiba_restraint
+         FROM candidate_feedback WHERE org_id = ? AND candidate_id = ?`,
+      ).bind(orgId, candidateId),
+      c.env.DB.prepare(
+        'SELECT promise_kept, adab_signal FROM firasah_touchpoints WHERE org_id = ? AND candidate_id = ?',
+      ).bind(orgId, candidateId),
+    ]);
+
+    const mirror = buildShuraMirror({
+      candidate_id: cand.id,
+      stage: cand.stage,
+      meet_first_note: cand.meet_first_note,
+      feedback: (fbRes?.results ?? []) as {
+        credit_posture: string | null;
+        blame_posture: string | null;
+        correction_response: string | null;
+        ghiba_restraint: string | null;
+      }[],
+      touchpoints: (tpRes?.results ?? []) as {
+        promise_kept: number | null;
+        adab_signal: string;
+      }[],
+    });
+
+    return c.json({ mirror });
   },
 );
