@@ -4,6 +4,13 @@ import { systemClock } from '../adapters/system';
 import { appendAudit, listAuditLogs, verifyAuditChain } from '../audit';
 import { requireAuth } from '../auth/oidc';
 import { enrolOrgInLogin, requirePermission } from '../authz';
+import { newId } from '../crypto';
+import {
+  buildMonthlyPayrollSummary,
+  type Currency,
+  isValidMonth,
+  validateCompensationInput,
+} from '../domain/payroll';
 import { slugify } from '../domain/recruiting';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
@@ -13,6 +20,8 @@ export const orgRoutes = new Hono<AppEnv>();
 orgRoutes.use('/v1/orgs', requireAuth);
 orgRoutes.use('/v1/orgs/:orgId/settings', requireAuth);
 orgRoutes.use('/v1/orgs/:orgId/service-accounts*', requireAuth);
+orgRoutes.use('/v1/orgs/:orgId/payroll*', requireAuth);
+orgRoutes.use('/v1/orgs/:orgId/people/:personId/compensation', requireAuth);
 orgRoutes.use('/v1/orgs/:orgId/audit*', requireAuth);
 orgRoutes.use('/v1/orgs/:orgId/compliance/*', requireAuth);
 
@@ -317,3 +326,102 @@ orgRoutes.delete(
     }
   },
 );
+
+/** Transparent Halal Compensation Terms & Monthly Payroll Summary */
+orgRoutes.post(
+  '/v1/orgs/:orgId/people/:personId/compensation',
+  requirePermission('hr:org.admin', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const auth = getAuth(c);
+
+    const person = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
+      .bind(personId, orgId)
+      .first<{ id: string }>();
+    if (!person) return problem(c, 404, 'person_not_found');
+
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+    const parsed = validateCompensationInput(body);
+    if (!parsed.ok) return problem(c, 422, parsed.error);
+
+    const now = systemClock.now();
+    const id = newId('comp');
+    const d = parsed.data;
+
+    await c.env.DB.prepare(
+      `INSERT INTO compensation_terms
+         (id, org_id, person_id, currency, monthly_amount, payment_day, effective_from, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, orgId, personId, d.currency, d.monthly_amount, d.payment_day, d.effective_from, now)
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'payroll.compensation_set',
+      target_type: 'person',
+      target_id: personId,
+      detail: {
+        currency: d.currency,
+        payment_day: d.payment_day,
+        effective_from: d.effective_from,
+      },
+    });
+
+    return c.json({ id, person_id: personId, ...d, created_at: now }, 201);
+  },
+);
+
+orgRoutes.get('/v1/orgs/:orgId/payroll/summary', requirePermission('hr:org.admin'), async (c) => {
+  const orgId = c.req.param('orgId');
+  const month =
+    c.req.query('month') ?? new Date(systemClock.now() * 1000).toISOString().slice(0, 7);
+  if (!isValidMonth(month)) return problem(c, 422, 'invalid_month');
+
+  const monthStart = `${month}-01`;
+  const monthEnd = `${month}-31`;
+
+  const [peopleRes, termsRes, leavesRes] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      "SELECT id, full_name, employment_type FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name ASC",
+    ).bind(orgId),
+    c.env.DB.prepare(
+      'SELECT person_id, currency, monthly_amount, payment_day, effective_from FROM compensation_terms WHERE org_id = ?',
+    ).bind(orgId),
+    c.env.DB.prepare(
+      `SELECT lr.person_id, lp.leave_type, lr.days
+       FROM leave_requests lr
+       JOIN leave_policies lp ON lp.id = lr.policy_id
+       WHERE lr.org_id = ? AND lr.status = 'approved'
+         AND lr.start_date <= ? AND lr.end_date >= ?`,
+    ).bind(orgId, monthEnd, monthStart),
+  ]);
+
+  const summary = buildMonthlyPayrollSummary({
+    month,
+    people: (peopleRes?.results ?? []) as {
+      id: string;
+      full_name: string;
+      employment_type: string;
+    }[],
+    terms: (termsRes?.results ?? []) as {
+      person_id: string;
+      currency: Currency;
+      monthly_amount: number;
+      payment_day: number;
+      effective_from: string;
+    }[],
+    approvedLeaves: (leavesRes?.results ?? []) as {
+      person_id: string;
+      leave_type: string;
+      days: number;
+    }[],
+  });
+
+  return c.json(summary);
+});

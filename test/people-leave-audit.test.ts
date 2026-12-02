@@ -270,6 +270,42 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     );
     expect(reflectRes.status).toBe(200);
 
+    // WP-11: Compensation terms & monthly halal payroll summary
+    const compRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/compensation`,
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          currency: 'TRY',
+          monthly_amount: 90000,
+          payment_day: 1,
+          effective_from: '2026-12-01',
+        }),
+      },
+    );
+    expect(compRes.status).toBe(201);
+
+    const payrollRes = await exports.default.fetch(
+      'https://hr.2earl.com/v1/orgs/org_people/payroll/summary?month=2026-12',
+      { headers: { authorization: token } },
+    );
+    expect(payrollRes.status).toBe(200);
+    const payroll = (await payrollRes.json()) as {
+      entries: {
+        person_id: string;
+        paid_leave_days: number;
+        net_payable: number;
+        riba_or_late_fee: number;
+      }[];
+      totals_by_currency: Record<string, number>;
+    };
+    expect(payroll.entries).toHaveLength(1);
+    expect(payroll.entries[0]?.paid_leave_days).toBe(3);
+    expect(payroll.entries[0]?.net_payable).toBe(90000);
+    expect(payroll.entries[0]?.riba_or_late_fee).toBe(0);
+    expect(payroll.totals_by_currency['TRY']).toBe(90000);
+
     const verifyRes = await exports.default.fetch(
       'https://hr.2earl.com/v1/orgs/org_people/audit/verify',
       { headers: { authorization: token } },
@@ -277,6 +313,6 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     expect(verifyRes.status).toBe(200);
     const verify = (await verifyRes.json()) as { valid: boolean; count: number };
     expect(verify.valid).toBe(true);
-    expect(verify.count).toBeGreaterThanOrEqual(16);
+    expect(verify.count).toBeGreaterThanOrEqual(17);
   });
 });
