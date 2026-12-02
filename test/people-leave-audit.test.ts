@@ -241,6 +241,35 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     expect(eidLeave.days).toBe(2);
     expect(eidLeave.is_compassionate).toBe(true);
 
+    // WP-10: Naseehah growth & sincere counsel review + person reflection
+    const nasRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/naseehah`,
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          period: '2026-H2',
+          quwwah_growth: 'Deepened accessibility and design system craft.',
+          amanah_stewardship: 'Mentored new teammates patiently and kept every commitment.',
+          support_needed: 'More dedicated focus days for research.',
+        }),
+      },
+    );
+    expect(nasRes.status).toBe(201);
+    const nas = (await nasRes.json()) as { id: string };
+
+    const reflectRes = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/naseehah/${nas.id}/reflect`,
+      {
+        method: 'POST',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          person_reflection: 'Grateful for the sincere counsel; excited for Q1 research.',
+        }),
+      },
+    );
+    expect(reflectRes.status).toBe(200);
+
     const verifyRes = await exports.default.fetch(
       'https://hr.2earl.com/v1/orgs/org_people/audit/verify',
       { headers: { authorization: token } },
@@ -248,6 +277,6 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     expect(verifyRes.status).toBe(200);
     const verify = (await verifyRes.json()) as { valid: boolean; count: number };
     expect(verify.valid).toBe(true);
-    expect(verify.count).toBeGreaterThanOrEqual(14);
+    expect(verify.count).toBeGreaterThanOrEqual(16);
   });
 });

@@ -226,3 +226,39 @@ export function validateShuraCheckinInput(
     },
   };
 }
+
+export interface NaseehahInput {
+  period: string;
+  quwwah_growth: string;
+  amanah_stewardship: string;
+  support_needed: string;
+}
+
+export function validateNaseehahInput(
+  raw: Record<string, unknown>,
+): { ok: true; data: NaseehahInput } | { ok: false; error: string } {
+  const period = typeof raw.period === 'string' ? raw.period.trim() : '';
+  const quwwahGrowth = typeof raw.quwwah_growth === 'string' ? raw.quwwah_growth.trim() : '';
+  const amanahStewardship =
+    typeof raw.amanah_stewardship === 'string' ? raw.amanah_stewardship.trim() : '';
+  const supportNeeded =
+    typeof raw.support_needed === 'string' ? raw.support_needed.trim().slice(0, 3000) : '';
+
+  if (period.length < 2 || period.length > 40) return { ok: false, error: 'invalid_period' };
+  if (quwwahGrowth.length < 5 || quwwahGrowth.length > 4000) {
+    return { ok: false, error: 'invalid_quwwah_growth' };
+  }
+  if (amanahStewardship.length < 5 || amanahStewardship.length > 4000) {
+    return { ok: false, error: 'invalid_amanah_stewardship' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      period,
+      quwwah_growth: quwwahGrowth,
+      amanah_stewardship: amanahStewardship,
+      support_needed: supportNeeded,
+    },
+  };
+}

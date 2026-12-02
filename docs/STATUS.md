@@ -15,9 +15,10 @@
 | WP-07 | Amanah Covenants, 30/60/90-Day Shura & Trust Continuity  | `done` | Mutual covenants, acknowledgements, 30/60/90-day Shura check-ins.   |
 | WP-08 | Adl Leave Equity & Hijri/National Holiday Calendars      | `done` | Holiday calendars, TR/Eid seeding, equitable working-day count.     |
 | WP-09 | `2earl.com/careers` Integration & Service Accounts       | `done` | SA binding management + public feed apply_url & careers_url.        |
+| WP-10 | Naseehah Growth & Sincere Counsel Reviews                | `done` | Non-ranking, private Naseehah reviews + mutual person reflection.   |
 
 ## Notes for the next session
 
 - `2earl/hr` is live at `https://hr.2earl.com/healthz` and `https://hr.2earl.com/v1/manifest.json`.
 - `2earl/login#135` registers `hr` in `login.2earl.com`; waiting for owner merge & deploy.
-- Phase 2 (`WP-05`–`WP-09`) complete! Next up: Phase 3 (**WP-10**: Naseehah Growth & Sincere Counsel Reviews).
+- Next up: **WP-11** (Halal Payroll & Zakat-Ready Summaries) and **WP-12** (On-Premises Packaging).

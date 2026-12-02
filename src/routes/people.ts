@@ -8,6 +8,7 @@ import {
   defaultOnboardingTasks,
   PERSON_STATUSES,
   validateCovenantInput,
+  validateNaseehahInput,
   validatePersonInput,
   validateShuraCheckinInput,
 } from '../domain/people';
@@ -510,5 +511,118 @@ peopleRoutes.post(
     });
 
     return c.json({ id, person_id: personId, milestone: d.milestone, created_at: now }, 201);
+  },
+);
+
+/** Naseehah Growth & Sincere Counsel Reviews (non-ranking, private, constructive) */
+peopleRoutes.get(
+  '/v1/orgs/:orgId/people/:personId/naseehah',
+  requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const rows = await c.env.DB.prepare(
+      'SELECT * FROM naseehah_reviews WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
+    )
+      .bind(orgId, personId)
+      .all();
+    return c.json({ reviews: rows.results });
+  },
+);
+
+peopleRoutes.post(
+  '/v1/orgs/:orgId/people/:personId/naseehah',
+  requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const auth = getAuth(c);
+
+    const person = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
+      .bind(personId, orgId)
+      .first<{ id: string }>();
+    if (!person) return problem(c, 404, 'person_not_found');
+
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
+    const parsed = validateNaseehahInput(body);
+    if (!parsed.ok) return problem(c, 422, parsed.error);
+
+    const now = systemClock.now();
+    const id = newId('nas');
+    const d = parsed.data;
+
+    await c.env.DB.prepare(
+      `INSERT INTO naseehah_reviews
+         (id, org_id, person_id, author_id, period, quwwah_growth, amanah_stewardship,
+          support_needed, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        id,
+        orgId,
+        personId,
+        auth.subject.id,
+        d.period,
+        d.quwwah_growth,
+        d.amanah_stewardship,
+        d.support_needed,
+        now,
+        now,
+      )
+      .run();
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'naseehah.created',
+      target_type: 'person',
+      target_id: personId,
+      detail: { review_id: id, period: d.period },
+    });
+
+    return c.json({ id, person_id: personId, period: d.period, created_at: now }, 201);
+  },
+);
+
+peopleRoutes.post(
+  '/v1/orgs/:orgId/people/:personId/naseehah/:reviewId/reflect',
+  requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const reviewId = c.req.param('reviewId');
+    const auth = getAuth(c);
+    const body = await readJson(c);
+    const reflection =
+      typeof body?.person_reflection === 'string'
+        ? body.person_reflection.trim().slice(0, 4000)
+        : '';
+
+    const now = systemClock.now();
+    const res = await c.env.DB.prepare(
+      `UPDATE naseehah_reviews
+       SET person_reflection = ?, acknowledged_at = ?, updated_at = ?
+       WHERE id = ? AND person_id = ? AND org_id = ?`,
+    )
+      .bind(reflection, now, now, reviewId, personId, orgId)
+      .run();
+
+    if (!res.meta.changes) return problem(c, 404, 'review_not_found');
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'naseehah.reflected',
+      target_type: 'person',
+      target_id: personId,
+      detail: { review_id: reviewId },
+    });
+
+    return c.json({ id: reviewId, acknowledged_at: now });
   },
 );
