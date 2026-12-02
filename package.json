@@ -5,6 +5,7 @@
   "description": "Multi-tenant SaaS HR, recruiting, and people operations platform (hr.2earl.com)",
   "license": "UNLICENSED",
   "type": "module",
+  "packageManager": "pnpm@12.21.0",
   "engines": {
     "node": ">=22"
   },
