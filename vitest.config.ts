@@ -15,6 +15,12 @@ const loginStandIn = {
       lastQuery: null,
       jwks: null,
       tokens: new Map(),
+      // Organization setup: the caller's role in login, whether they are HR staff, and what
+      // login answers to turning HR on.
+      orgRole: 'owner',
+      hrStaff: false,
+      selfEnrol: { ok: true, status: 'active', enrolled: true },
+      enrolCalls: [],
     };
 
     export class Authorization extends WorkerEntrypoint {
@@ -77,11 +83,16 @@ const loginStandIn = {
         }
         return { decision: 'allow', boundaryBlocked: false, matchedPolicies: [] };
       }
-      async permissionsOf() {
+      async permissionsOf(q) {
         if (state.down) throw new Error('login_down');
+        if (q && q.orgId === null) {
+          return { permissions: state.hrStaff ? ['hr:tenants.manage'] : [], roles: [], baseRole: null };
+        }
         return { permissions: ['hr:jobs.read'], roles: ['hr:org_owner'], baseRole: 'owner' };
       }
-      async enrol({ orgId }) {
+      async enrol({ orgId, by }) {
+        if (state.down) throw new Error('login_down');
+        state.enrolCalls.push({ via: 'staff', orgId, by });
         return { status: 'active', enrolled: true, orgId };
       }
       async testReset() {
@@ -89,7 +100,15 @@ const loginStandIn = {
         state.denyActions.clear();
         state.boundaryActions.clear();
         state.lastQuery = null;
+        state.orgRole = 'owner';
+        state.hrStaff = false;
+        state.selfEnrol = { ok: true, status: 'active', enrolled: true };
+        state.enrolCalls = [];
       }
+      async testOrgRole(role) { state.orgRole = role; }
+      async testHrStaff(v) { state.hrStaff = v; }
+      async testSelfEnrol(answer) { state.selfEnrol = answer; }
+      async testEnrolCalls() { return state.enrolCalls; }
       async testSetDown(v) { state.down = v; }
       async testDeny(action) { state.denyActions.add(action); }
       async testBoundary(action) { state.boundaryActions.add(action); }
@@ -98,13 +117,21 @@ const loginStandIn = {
 
     export class OrganizationDirectory extends WorkerEntrypoint {
       async membershipsOf() { return []; }
-      async roleOf() { return 'owner'; }
+      async roleOf() {
+        if (state.down) throw new Error('login_down');
+        return state.orgRole;
+      }
       async members() { return []; }
     }
 
     export class OrganizationProvisioning extends WorkerEntrypoint {
       async hasAddress() { return true; }
       async create() { return { ok: true }; }
+      async enrolSelfService({ userId, orgId, service }) {
+        if (state.down) throw new Error('login_down');
+        state.enrolCalls.push({ via: 'self_service', orgId, by: userId, service });
+        return state.selfEnrol;
+      }
     }
 
     const serviceAccounts = [];

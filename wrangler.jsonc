@@ -36,7 +36,13 @@
       "props": { "service": "hr" },
     },
     { "binding": "ORGS", "service": "login", "entrypoint": "OrganizationDirectory" },
-    { "binding": "PROVISION", "service": "login", "entrypoint": "OrganizationProvisioning" },
+    // props: login lets this binding act for HR only (login DESIGN §4.40).
+    {
+      "binding": "PROVISION",
+      "service": "login",
+      "entrypoint": "OrganizationProvisioning",
+      "props": { "service": "hr" },
+    },
     {
       "binding": "SA",
       "service": "login",

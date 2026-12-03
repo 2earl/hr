@@ -123,17 +123,74 @@ export async function permissionsOf(
   }
 }
 
-export async function enrolOrgInLogin(
-  env: Env,
-  orgId: string,
-  by: string,
-): Promise<{ status: 'active' | 'suspended'; enrolled: boolean } | null> {
-  const binding = getAuthz(env);
-  if (typeof binding.enrol !== 'function') return null;
+interface OrgsBinding {
+  roleOf(orgId: string, userId: string): Promise<string | null>;
+}
+
+interface ProvisionBinding {
+  enrolSelfService(q: {
+    userId: string;
+    orgId: string;
+    service: string;
+  }): Promise<
+    | { ok: true; status: 'active' | 'suspended'; enrolled: boolean }
+    | { ok: false; reason: string; removed?: true }
+  >;
+}
+
+/**
+ * What login said when someone asked to set an organization up in HR.
+ * - `active` / `suspended`: HR is on for it in login (suspended by 2earl stays suspended).
+ * - `not_allowed`: the caller is neither an owner or admin of that organization nor HR staff.
+ * - `not_customer`: login won't have HR there (an app's team, or 2earl removed HR from it).
+ */
+export type HrEnrolment = 'active' | 'suspended' | 'not_allowed' | 'not_customer';
+
+/**
+ * Turns HR on in login for an organization, as the person asking is allowed to.
+ *
+ * Login decides, not HR: an owner or admin of the organization turns HR on for their own
+ * organization (`OrganizationProvisioning.enrolSelfService`, HR is a self-service app); anyone
+ * else must hold `hr:tenants.manage` across 2earl (`Authorization.enrol`). Nothing in HR is
+ * made for an organization before login has answered: without this check anyone signed in could
+ * claim any organization's ID, name and address here.
+ *
+ * Throws `AuthzUnavailable` when login can't be asked (fail closed).
+ */
+export async function enrolOrgInLogin(env: Env, orgId: string, by: string): Promise<HrEnrolment> {
+  const bindings = env as unknown as { ORGS?: OrgsBinding; PROVISION?: ProvisionBinding };
+  if (!bindings.ORGS || !bindings.PROVISION) throw new AuthzUnavailable();
+  let role: string | null;
   try {
-    return await binding.enrol({ orgId, by });
+    role = await bindings.ORGS.roleOf(orgId, by);
   } catch {
     throw new AuthzUnavailable();
+  }
+  if (role === 'owner' || role === 'admin') {
+    let answer: Awaited<ReturnType<ProvisionBinding['enrolSelfService']>>;
+    try {
+      answer = await bindings.PROVISION.enrolSelfService({ userId: by, orgId, service: 'hr' });
+    } catch {
+      throw new AuthzUnavailable();
+    }
+    if (answer.ok) return answer.status;
+    return answer.reason === 'not_customer' ? 'not_customer' : 'not_allowed';
+  }
+  // Not this organization's owner or admin: only HR's own staff may, and login checks that.
+  const binding = getAuthz(env);
+  if (typeof binding.enrol !== 'function') throw new AuthzUnavailable();
+  let held: { permissions: string[] };
+  try {
+    held = await binding.permissionsOf({ subject: { type: 'user', id: by }, orgId: null });
+  } catch {
+    throw new AuthzUnavailable();
+  }
+  if (!held.permissions.includes('hr:tenants.manage')) return 'not_allowed';
+  try {
+    return (await binding.enrol({ orgId, by })).status;
+  } catch {
+    // login refuses an organization that can't be HR's customer by throwing.
+    return 'not_customer';
   }
 }
 

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { appendAudit, listAuditLogs, verifyAuditChain } from '../audit';
 import { requireAuth } from '../auth/oidc';
-import { enrolOrgInLogin, requirePermission } from '../authz';
+import { AuthzUnavailable, enrolOrgInLogin, requirePermission } from '../authz';
 import { newId } from '../crypto';
 import {
   buildMonthlyPayrollSummary,
@@ -39,6 +39,23 @@ orgRoutes.post('/v1/orgs', async (c) => {
   if (name.length < 2 || name.length > 120) return problem(c, 422, 'invalid_name');
   if (slug.length < 2) return problem(c, 422, 'invalid_slug');
 
+  // Only a person sets an organization up, and a session for one organization only that one.
+  if (auth.subject.type !== 'user') return problem(c, 403, 'forbidden');
+  if (auth.orgId && auth.orgId !== id) return problem(c, 403, 'org_mismatch');
+
+  // login says whether this person may have HR for this organization, and turns it on, before
+  // anything is kept here: its owner or admin, or HR staff. Fail closed if login can't be asked.
+  let enrolment: Awaited<ReturnType<typeof enrolOrgInLogin>>;
+  try {
+    enrolment = await enrolOrgInLogin(c.env, id, auth.subject.id);
+  } catch (err) {
+    if (err instanceof AuthzUnavailable) return problem(c, 503, 'auth_unavailable');
+    throw err;
+  }
+  if (enrolment === 'not_allowed') return problem(c, 403, 'not_org_admin');
+  if (enrolment === 'not_customer') return problem(c, 409, 'org_not_customer');
+  if (enrolment === 'suspended') return problem(c, 409, 'hr_suspended');
+
   const now = systemClock.now();
   try {
     await c.env.DB.prepare(
@@ -49,12 +66,6 @@ orgRoutes.post('/v1/orgs', async (c) => {
       .run();
   } catch {
     return problem(c, 409, 'org_already_exists');
-  }
-
-  try {
-    await enrolOrgInLogin(c.env, id, auth.subject.id);
-  } catch {
-    // Non-fatal if login enrol requires platform permission or is already enrolled
   }
 
   await appendAudit(c.env.DB, {
