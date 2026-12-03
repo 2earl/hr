@@ -21,5 +21,7 @@
 
 ## Notes for the next session
 
+- **2026-12-03, security fix outside the work packages (`POST /v1/orgs`):** setting an organization up in HR now asks login first. Before, any signed-in account could create the HR record for any organization ID with a name and slug of its choice, and a real owner's sign-up left HR switched off in login (the enrol call needed `hr:tenants.manage` and its failure was swallowed). Now: the caller must be the organization's owner or admin (login turns HR on through `OrganizationProvisioning.enrolSelfService`) or hold `hr:tenants.manage` (`Authorization.enrol`); nothing is kept when login refuses, has HR suspended or removed, or can't be asked (503). The `PROVISION` binding carries `props: { service: "hr" }`. Tests: `test/org-setup.test.ts`.
+
 - All Phase 1–3 roadmap Work Packages (`WP-01`–`WP-12`) are `done` and deployed at `https://hr.2earl.com`.
 - `2earl/login#135` is merged and deployed on `login.2earl.com`; live OIDC/PKCE redirect and `/auth/client.json` verified.
