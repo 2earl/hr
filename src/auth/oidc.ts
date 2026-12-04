@@ -89,7 +89,7 @@ oidcAuth.get('/login', async (c) => {
   q.set('response_type', 'code');
   q.set('client_id', clientId(c.env.ORIGIN));
   q.set('redirect_uri', redirectUri(c.env.ORIGIN));
-  q.set('scope', `openid ${CONSOLE_SCOPE}`);
+  q.set('scope', CONSOLE_SCOPE);
   q.set('state', state);
   q.set('code_challenge', challenge);
   q.set('code_challenge_method', 'S256');
@@ -115,12 +115,19 @@ oidcAuth.get('/callback', async (c) => {
   const state = c.req.query('state') ?? '';
   const code = c.req.query('code') ?? '';
   const iss = c.req.query('iss');
-  if (!code || !state || !safeEqual(state, parsed.s)) {
+  const oauthError = c.req.query('error');
+  if (!state || !safeEqual(state, parsed.s)) {
     return problem(c, 400, 'invalid_login_state');
   }
   // RFC 9207 issuer check
   if (iss && iss !== c.env.LOGIN_ORIGIN) {
     return problem(c, 400, 'invalid_issuer');
+  }
+  if (oauthError) {
+    return problem(c, 400, 'sign_in_refused');
+  }
+  if (!code) {
+    return problem(c, 400, 'invalid_login_state');
   }
 
   const authServer = c.env.AUTH_SERVER as unknown as AuthServerBinding;

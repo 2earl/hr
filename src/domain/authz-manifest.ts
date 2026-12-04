@@ -51,6 +51,7 @@ export interface ServiceAuthzManifest {
   readonly authz: {
     readonly customers: true;
     readonly enrolOnInvite: true;
+    readonly selfService: true;
     readonly enrolPermission: 'hr:tenants.manage';
     readonly supportRole: 'hr:support';
     readonly resourceTypes: readonly string[];
@@ -81,6 +82,7 @@ export const HR_SERVICE_MANIFEST: ServiceAuthzManifest = {
   authz: {
     customers: true,
     enrolOnInvite: true,
+    selfService: true,
     enrolPermission: 'hr:tenants.manage',
     supportRole: 'hr:support',
     resourceTypes: ['job', 'candidate', 'person', 'leave_request', 'org'],

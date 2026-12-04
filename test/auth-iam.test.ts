@@ -61,6 +61,7 @@ describe('2earl ecosystem auth, IAM & AccountEvents', () => {
     expect(loginRes.status).toBe(302);
     const location = new URL(loginRes.headers.get('location')!);
     expect(location.origin).toBe('https://login.2earl.com');
+    expect(location.searchParams.get('scope')).toBe('hr:console');
     expect(location.searchParams.get('code_challenge_method')).toBe('S256');
     expect(location.searchParams.get('organization')).toBe('org_acme');
     const state = location.searchParams.get('state')!;
