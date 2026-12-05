@@ -648,7 +648,9 @@ async function renderMyRecord(
   ]);
   const [policies, myRequests, feedRes] = await db.batch([
     db
-      .prepare('SELECT id, name FROM leave_policies WHERE org_id = ? ORDER BY name ASC')
+      .prepare(
+        'SELECT id, name, annual_days FROM leave_policies WHERE org_id = ? ORDER BY name ASC',
+      )
       .bind(orgId),
     db
       .prepare(
@@ -662,7 +664,11 @@ async function renderMyRecord(
       .bind(orgId, me.id, userId),
   ]);
   const feed = (feedRes?.results[0] as { created_at: number } | undefined) ?? null;
-  const policyRows = (policies?.results ?? []) as { id: string; name: string }[];
+  const policyRows = (policies?.results ?? []) as {
+    id: string;
+    name: string;
+    annual_days: number;
+  }[];
   const requestRows = (myRequests?.results ?? []) as {
     id: string;
     start_date: string;
@@ -744,37 +750,46 @@ async function renderMyRecord(
         .join('')
     : none;
 
-  const balanceHtml = balancesRows.length
-    ? `<div class="card">${balancesRows
+  // Balances as recorded; without a record yet, what each leave type grants this year.
+  const year = new Date().getUTCFullYear();
+  const shownBalances = balancesRows.length
+    ? balancesRows
+    : policyRows
+        .filter((p) => p.annual_days > 0)
+        .map((p) => ({ name: p.name, year, used_days: 0, entitled_days: p.annual_days }));
+  const balanceHtml = shownBalances.length
+    ? `<ul class="rows">${shownBalances
         .map(
           (b) =>
-            `<p><strong>${escHtml(b.name)}</strong> · ${b.year}<br /><span class="muted">${escHtml(text.daysOf(b.used_days, b.entitled_days))}</span></p>`,
+            `<li><span class="what"><strong>${escHtml(b.name)}</strong><small>${b.year}</small></span><span class="end">${escHtml(text.daysOf(b.used_days, b.entitled_days))}</span></li>`,
         )
-        .join('')}</div>`
-    : none;
+        .join('')}</ul>`
+    : `<div class="panel-body">${none}</div>`;
 
   const leaveApi = `/v1/orgs/${encodeURIComponent(orgId)}/leave/requests`;
   const leaveForm = !can.has('hr:leave.write')
     ? ''
     : policyRows.length === 0
       ? `<p class="muted">${escHtml(text.noPolicies)}</p>`
-      : `<details class="card"><summary>${escHtml(text.requestLeave)}</summary>${apiForm({
-          api: leaveApi,
-          extra: { person_id: me.id },
-          submit: text.send,
-          error: text.saveFailed,
-          inner: `${select(
-            'policy_id',
-            text.leaveType,
-            policyRows.map((p) => [p.id, p.name]),
-          )}<div class="row">${input('start_date', text.from, 'date')}${input('end_date', text.to, 'date')}</div>
+      : `<div class="panel-body" style="border-top:1px solid var(--rule)"><h3 style="margin-top:0">${escHtml(text.requestLeave)}</h3>${apiForm(
+          {
+            api: leaveApi,
+            extra: { person_id: me.id },
+            submit: text.send,
+            error: text.saveFailed,
+            inner: `${select(
+              'policy_id',
+              text.leaveType,
+              policyRows.map((p) => [p.id, p.name]),
+            )}<div class="row">${input('start_date', text.from, 'date')}${input('end_date', text.to, 'date')}</div>
             <label class="field"><span>${escHtml(text.reason)}</span><textarea name="reason" maxlength="1000" rows="2"></textarea></label>`,
-        })}</details>`;
+          },
+        )}</div>`;
   const requestHtml = requestRows.length
     ? requestRows
         .map(
           (r) =>
-            `<div class="card">${escHtml(r.start_date)} → ${escHtml(r.end_date)} (${r.days}) <span class="badge">${label(text, r.status)}</span>${
+            `<li><span class="what"><strong>${dateText(lang, r.start_date)} → ${dateText(lang, r.end_date)}</strong><small>${escHtml(workspaceText(lang).report.days(r.days))} · ${label(text, r.status)}</small></span>${
               r.status === 'pending' && can.has('hr:leave.write')
                 ? `<div class="inline-forms">${apiForm({
                     api: `${leaveApi}/${encodeURIComponent(r.id)}/cancel`,
@@ -783,7 +798,7 @@ async function renderMyRecord(
                     quiet: true,
                   })}</div>`
                 : ''
-            }</div>`,
+            }</li>`,
         )
         .join('')
     : '';
@@ -793,12 +808,16 @@ async function renderMyRecord(
       <p class="muted">${escHtml(me.title)}${me.department ? ` · ${escHtml(me.department)}` : ''} · ${label(text, me.status)}</p>
       <p><a href="${base}/export" download="hr-record.json">${escHtml(text.exportMine)}</a></p>
     </section>
-    <h2>${escHtml(text.covenants)}</h2>${covenantHtml}
-    <h2>${escHtml(text.checkins)}</h2>${checkinHtml}
-    <h2>${escHtml(text.naseehah)}</h2>${reviewHtml}
-    <h2>${escHtml(text.leaveBalances)}</h2>${balanceHtml}
-    ${leaveForm}
-    ${requestRows.length ? `<h2>${escHtml(text.myRequests)}</h2>${requestHtml}` : ''}
+    <section class="panel"><div class="panel-head"><h2>${escHtml(text.leaveBalances)}</h2></div>${balanceHtml}
+      ${requestRows.length ? `<div class="panel-body" style="border-top:1px solid var(--rule)"><h3 style="margin-top:0">${escHtml(text.myRequests)}</h3><ul class="rows">${requestHtml}</ul></div>` : ''}
+      ${leaveForm}</section>
+    ${
+      covenantsRows.length || checkinsRows.length || reviewsRows.length
+        ? `${covenantsRows.length ? `<h2>${escHtml(text.covenants)}</h2>${covenantHtml}` : ''}
+           ${checkinsRows.length ? `<h2>${escHtml(text.checkins)}</h2>${checkinHtml}` : ''}
+           ${reviewsRows.length ? `<h2>${escHtml(text.naseehah)}</h2>${reviewHtml}` : ''}`
+        : `<section class="card"><p class="muted" style="margin:0">${escHtml(workspaceText(lang).ledgerEmpty)}</p></section>`
+    }
     ${calendarPanel(lang, text, base, feed?.created_at ?? null)}
     ${digestPanel(lang, text, base, me.digest_opt_out !== 1)}`;
 }
@@ -823,7 +842,7 @@ function calendarPanel(lang: Lang, text: ConsoleText, base: string, createdAt: n
     api: `${base}/calendar-feed`,
     submit: createdAt === null ? cal.create : cal.replace,
     error: text.saveFailed,
-    quiet: createdAt !== null,
+    quiet: true,
     success: cal.created,
     reveal: cal.copyHint,
     revealOpen: cal.open,
@@ -941,7 +960,7 @@ async function renderPerson(
   const profile = `<section class="card">
     <h2 style="margin-top:0">${escHtml(person.full_name)}</h2>
     <p class="muted">${escHtml(person.title)}${person.department ? ` · ${escHtml(person.department)}` : ''} · ${escHtml(words[person.employment_type === 'contractor' ? 'contract' : person.employment_type] ?? person.employment_type)} · ${label(text, person.status)}</p>
-    <p class="muted">${escHtml(person.email)} · ${escHtml(text.startDate)}: ${escHtml(person.start_date)}${person.manager_name ? ` · ${escHtml(ops.manager)}: ${escHtml(person.manager_name)}` : ''}</p>
+    <p class="muted">${escHtml(person.email)} · ${escHtml(text.startDate)}: ${dateText(lang, person.start_date)}${person.manager_name ? ` · ${escHtml(ops.manager)}: ${escHtml(person.manager_name)}` : ''}</p>
     ${
       steward
         ? `<details><summary>${escHtml(ops.edit)}</summary>${apiForm({
@@ -1177,10 +1196,16 @@ async function renderPerson(
           }</details>`
         : '';
     const none = `<p class="muted">${escHtml(text.nothingYet)}</p>`;
-    ledger = `<h2>${escHtml(ops.ledger)}</h2>${forms}
-      <h3>${escHtml(text.covenants)}</h3>${covHtml || none}
-      <h3>${escHtml(text.checkins)}</h3>${chkHtml || none}
-      <h3>${escHtml(text.naseehah)}</h3>${revHtml || none}`;
+    // What is on record first; the ways to add to it after.
+    const records = [
+      [text.covenants, covHtml],
+      [text.checkins, chkHtml],
+      [text.naseehah, revHtml],
+    ]
+      .filter(([, html]) => html)
+      .map(([h, html]) => `<h3>${escHtml(h ?? '')}</h3>${html ?? ''}`)
+      .join('');
+    ledger = `<h2>${escHtml(ops.ledger)}</h2>${records || none}${forms}`;
   }
 
   // Pay (organization admins only).

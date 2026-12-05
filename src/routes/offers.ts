@@ -13,6 +13,7 @@ import { type AppEnv, getAuth, problem, readJson } from '../http';
 import { type Lang, mailText, offerText } from '../i18n';
 import { readAccountLocale, resolveLang } from '../lang';
 import { sendMail } from '../mail';
+import { plainTextHtml } from '../web/text';
 
 /**
  * Written offers (WP-43). Made by an organization admin after a strong sign-in (they carry pay),
@@ -234,7 +235,7 @@ offerRoutes.get('/offers/:secret', async (c) => {
       ${row(ot.rows.paymentDay, ot.paymentDayLine(offer.payment_day))}
       ${row(ot.rows.expires, dateText(lang, offer.expires_on))}
     </tbody></table>
-    ${offer.promises ? `<h2>${escHtml(ot.promisesHeading)}</h2><p style="white-space:pre-line">${escHtml(offer.promises)}</p>` : ''}
+    ${offer.promises ? `<h2>${escHtml(ot.promisesHeading)}</h2>${plainTextHtml(offer.promises)}` : ''}
     </section>
     ${answers}`;
   return c.html(renderPage(lang, ot.pageTitle(offer.org_name), body, { forms: true }));

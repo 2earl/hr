@@ -41,6 +41,7 @@
 
 ## Notes for the next session
 
+- **2026-12-05, visual review:** pages rendered with realistic data and screenshotted at desktop and phone widths. Fixed: Turkish letters dropped from job slugs ("kidemli-muhasebeci", not "k-demli-…"); the rail colour stopping mid-page; finished getting-started steps folding into one line; duplicate AI headings inside panels; the interviewer list's misleading tick; ISO dates on reviews and people; criteria spread showing only what was rated; direct hiring folded behind offers for admins; Kaydım led by leave (entitlements from the leave types before a balance exists, the request form open) with one note for an empty trust ledger; owed interview reviews on Today; job descriptions and offer promises rendered as paragraphs and lists; Settings listing only upcoming holidays.
 - **2026-12-05, WP-43:** offers in `src/routes/offers.ts` (`/offers/:secret` page, `/v1/public/offers/:secret/accept|decline`), rules in `src/domain/offers.ts`, hiring shared in `src/hiring.ts` (also used by `/hire`). Tests: `test/offers.test.ts`.
 - **2026-12-05, WP-42:** `jobs.criteria_json`, `candidate_feedback.ratings_json`, `candidate_interviewers`; rules in `src/domain/scorecard.ts`. Named interviewers may write reviews with only `hr:candidates.read`. Tests: `test/interview-loop.test.ts`.
 - **2026-12-05, WP-40–41:** `hiring_manager_id` is validated against `people` on create and PATCH; the public track record is `src/promise.ts` (180 days, at least 5 settled) behind `orgs.publish_promises`. Tests: `test/public-promises.test.ts`.

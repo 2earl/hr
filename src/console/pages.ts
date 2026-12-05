@@ -220,6 +220,31 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
     });
   }
 
+  // Interviews this person was named for and hasn't reviewed yet (WP-42).
+  if (myId) {
+    const due = await db
+      .prepare(
+        `SELECT c.id, j.title AS job_title FROM candidate_interviewers ci
+         JOIN candidates c ON c.id = ci.candidate_id AND c.org_id = ci.org_id
+         JOIN jobs j ON j.id = c.job_id AND j.org_id = c.org_id
+         WHERE ci.org_id = ? AND ci.person_id = ? AND c.stage IN ('meet_first', 'interview', 'offer')
+           AND NOT EXISTS (SELECT 1 FROM candidate_feedback f
+                           WHERE f.org_id = ci.org_id AND f.candidate_id = ci.candidate_id AND f.author_id = ?)
+         LIMIT 20`,
+      )
+      .bind(org.id, myId, userId)
+      .all<{ id: string; job_title: string }>();
+    for (const r of due.results) {
+      items.push({
+        icon: 'G',
+        tone: 'wait',
+        title: ws.reviewOwed(r.job_title),
+        href: sectionHref('jobs', ctx.lang, `&candidate=${encodeURIComponent(r.id)}`),
+        note: ws.independentShort,
+      });
+    }
+  }
+
   // The person's own part of their mutual promises.
   if (myId) {
     const [cov, chk, nas] = await db.batch([
@@ -330,7 +355,7 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
                   submit: ws.ai.askSubmit,
                   error: ctx.text.saveFailed,
                   inner: `<label class="field"><span>${escHtml(ws.ai.askInput)}</span><textarea name="question" rows="2" required minlength="3" maxlength="1000"></textarea></label>`,
-                  open: true,
+                  bare: true,
                 }),
               )
             : ''
@@ -428,14 +453,22 @@ async function gettingStarted(
   const shown = steps.filter((x) => x.show);
   if (!shown.length || shown.every((x) => x.done)) return '';
   const left = shown.filter((x) => !x.done).length;
+  const item = (x: (typeof shown)[number]) => {
+    const [title, note] = ws.start.steps[x.key];
+    return `<li class="${x.done ? 'done' : ''}"><div class="what">${x.done ? `<strong>${escHtml(title)}</strong>` : `<a href="${escHtml(x.href)}">${escHtml(title)}</a>`}<small>${escHtml(note)}</small></div>${x.done ? `<span class="status good">${escHtml(ws.start.done)}</span>` : ''}</li>`;
+  };
+  // What's left stays in view; what's done folds into one line.
+  const done = shown.filter((x) => x.done);
   return panel(
     ws.start.title,
     `<ol class="steps-list">${shown
-      .map((x) => {
-        const [title, note] = ws.start.steps[x.key];
-        return `<li class="${x.done ? 'done' : ''}"><div class="what">${x.done ? `<strong>${escHtml(title)}</strong>` : `<a href="${escHtml(x.href)}">${escHtml(title)}</a>`}<small>${escHtml(note)}</small></div>${x.done ? `<span class="status good">${escHtml(ws.start.done)}</span>` : ''}</li>`;
-      })
-      .join('')}</ol>`,
+      .filter((x) => !x.done)
+      .map(item)
+      .join('')}</ol>${
+      done.length
+        ? `<details class="steps-done"><summary>${escHtml(ws.start.doneCount(done.length, shown.length))}</summary><ol class="steps-list">${done.map(item).join('')}</ol></details>`
+        : ''
+    }`,
     { flush: true, count: left, current: true },
   );
 }
@@ -632,6 +665,7 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
           submit: ws.ai.kitSubmit,
           error: text.saveFailed,
           extra: { lang },
+          bare: true,
         }),
       )
     : '';
@@ -901,10 +935,13 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
     ws.interviewers,
     `${
       interviewers.length
-        ? `<ul class="checks">${interviewers
+        ? `<ul class="rows" style="margin:0 0 0.75rem">${interviewers
             .map(
               (i) =>
-                `<li class="${i.user_id && reviewedBy.has(i.user_id) ? 'done' : ''}"><span>${escHtml(i.full_name)} · <span class="muted">${escHtml(i.user_id && reviewedBy.has(i.user_id) ? ws.reviewed : ws.reviewWaiting)}</span></span>${
+                `<li><span class="what"><strong>${escHtml(i.full_name)}</strong></span>${status(
+                  i.user_id && reviewedBy.has(i.user_id) ? ws.reviewed : ws.reviewWaiting,
+                  i.user_id && reviewedBy.has(i.user_id) ? 'good' : 'wait',
+                )}${
                   writer
                     ? apiForm({
                         api: `${api}/interviewers/${encodeURIComponent(i.id)}`,
@@ -944,9 +981,13 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
         )
           .map(
             (r) =>
-              `<p style="margin:0.3rem 0 0">${escHtml(r.criterion)}: <span class="muted">${r.counts
-                .map((n, i) => `${escHtml(ratingWord(i + 1))} ${n}`)
-                .join(' · ')}</span></p>`,
+              `<p style="margin:0.3rem 0 0">${escHtml(r.criterion)}: <span class="muted">${
+                r.rated
+                  ? r.counts
+                      .flatMap((n, i) => (n ? [`${escHtml(ratingWord(i + 1))} ×${n}`] : []))
+                      .join(' · ')
+                  : '—'
+              }</span></p>`,
           )
           .join('')}</div>`
       : '';
@@ -955,7 +996,7 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
     .map(
       (
         f,
-      ) => `<div class="notice" style="margin-bottom:0.5rem"><strong>${opt(`recommendation.${String(f.recommendation)}`)}</strong> · ${Number(f.score)}/5 · <span class="muted">${f.author_name ? `${escHtml(String(f.author_name))} · ` : ''}${escHtml(stageWord(ctx, String(f.stage)))} · ${day(Number(f.created_at))}</span>
+      ) => `<div class="notice" style="margin-bottom:0.5rem"><strong>${opt(`recommendation.${String(f.recommendation)}`)}</strong> · ${Number(f.score)}/5 · <span class="muted">${f.author_name ? `${escHtml(String(f.author_name))} · ` : ''}${escHtml(stageWord(ctx, String(f.stage)))} · ${dateText(lang, Number(f.created_at))}</span>
         ${Object.entries(ratingsOf(f))
           .map(
             ([k, v]) =>
@@ -1161,16 +1202,21 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
         )
         .join('')
     : '';
+  const hireForm = apiForm({
+    api: `${api}/hire`,
+    submit: ws.hire,
+    error: text.saveFailed,
+    redirect: sectionHref('people', lang),
+    inner: input('start_date', text.startDate, 'date'),
+    // With offers available, hiring directly is the quiet second way.
+    quiet: can.has('hr:org.admin'),
+  });
   const hire = canHire
-    ? `<hr style="border:none;border-top:1px solid var(--rule);margin:1rem 0" /><p class="muted">${escHtml(ws.hireLede)}</p>${apiForm(
-        {
-          api: `${api}/hire`,
-          submit: ws.hire,
-          error: text.saveFailed,
-          redirect: sectionHref('people', lang),
-          inner: input('start_date', text.startDate, 'date'),
-        },
-      )}`
+    ? `<hr style="border:none;border-top:1px solid var(--rule);margin:1rem 0" />${
+        can.has('hr:org.admin')
+          ? `<details><summary>${escHtml(ws.hireWithoutOffer)}</summary><p class="muted">${escHtml(ws.hireWithoutOfferHint)}</p>${hireForm}</details>`
+          : `<p class="muted">${escHtml(ws.hireLede)}</p>${hireForm}`
+      }`
     : '';
   const erase =
     can.has('hr:org.admin') && ctx.strong
@@ -1413,9 +1459,10 @@ export async function renderSettings(ctx: PageCtx, stepUpCard: string): Promise<
       .bind(org.id),
     db
       .prepare(
-        'SELECT date, name, kind FROM org_holidays WHERE org_id = ? AND date >= ? ORDER BY date LIMIT 60',
+        'SELECT date, name, kind FROM org_holidays WHERE org_id = ? AND date >= ? ORDER BY date LIMIT 30',
       )
-      .bind(org.id, `${today(ctx).slice(0, 4)}-01-01`),
+      // The coming twelve months: past holidays need no setting.
+      .bind(org.id, today(ctx)),
   ]);
   const o = ((orgRes?.results ?? [])[0] ?? {}) as {
     response_sla_days?: number;

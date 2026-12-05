@@ -127,22 +127,26 @@ export function aiHelper(h: {
   extra?: Record<string, string | boolean | number>;
   target?: string;
   open?: boolean;
+  /** Inside a panel that already carries the title: no fold, no second heading. */
+  bare?: boolean;
 }): string {
   const out = h.target ?? `${h.id}-out`;
   const box = h.target
     ? ''
     : `<div data-fill-box hidden><label class="field"><span>${escHtml(h.resultLabel)}</span><textarea id="${escHtml(out)}" rows="12"></textarea></label></div>`;
-  return `<details class="ai-help"${h.open ? ' open' : ''}><summary><span class="ai-mark" aria-hidden="true">✦</span> ${escHtml(h.title)}</summary>
-    <p class="muted">${escHtml(h.lede)} <span class="badge">${escHtml(h.badge)}</span></p>${apiForm(
-      {
-        api: h.api,
-        submit: h.submit,
-        error: h.error,
-        quiet: true,
-        fill: out,
-        ...(h.inner ? { inner: h.inner } : {}),
-        ...(h.include ? { include: h.include } : {}),
-        ...(h.extra ? { extra: h.extra } : {}),
-      },
-    )}${box}</details>`;
+  const lede = `<p class="muted">${escHtml(h.lede)} <span class="badge"><span class="ai-mark" aria-hidden="true">✦</span> ${escHtml(h.badge)}</span></p>`;
+  const head = h.bare
+    ? `<div class="ai-help ai-bare">${lede}`
+    : `<details class="ai-help"${h.open ? ' open' : ''}><summary><span class="ai-mark" aria-hidden="true">✦</span> ${escHtml(h.title)}</summary>${lede}`;
+  const form = apiForm({
+    api: h.api,
+    submit: h.submit,
+    error: h.error,
+    quiet: true,
+    fill: out,
+    ...(h.inner ? { inner: h.inner } : {}),
+    ...(h.include ? { include: h.include } : {}),
+    ...(h.extra ? { extra: h.extra } : {}),
+  });
+  return `${head}${form}${box}${h.bare ? '</div>' : '</details>'}`;
 }
