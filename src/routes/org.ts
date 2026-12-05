@@ -5,9 +5,12 @@ import { requireAuth } from '../auth/oidc';
 import { AuthzUnavailable, enrolOrgInLogin, requirePermission } from '../authz';
 import { newId } from '../crypto';
 import {
+  type ApprovedLeave,
   buildMonthlyPayrollSummary,
-  type Currency,
+  type CompensationTerm,
   isValidMonth,
+  monthBounds,
+  toMajorUnits,
   validateCompensationInput,
 } from '../domain/payroll';
 import { slugify } from '../domain/recruiting';
@@ -345,10 +348,19 @@ orgRoutes.post(
 
     await c.env.DB.prepare(
       `INSERT INTO compensation_terms
-         (id, org_id, person_id, currency, monthly_amount, payment_day, effective_from, created_at)
+         (id, org_id, person_id, currency, monthly_amount_minor, payment_day, effective_from, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, orgId, personId, d.currency, d.monthly_amount, d.payment_day, d.effective_from, now)
+      .bind(
+        id,
+        orgId,
+        personId,
+        d.currency,
+        d.monthly_amount_minor,
+        d.payment_day,
+        d.effective_from,
+        now,
+      )
       .run();
 
     await appendAudit(c.env.DB, {
@@ -366,7 +378,16 @@ orgRoutes.post(
       },
     });
 
-    return c.json({ id, person_id: personId, ...d, created_at: now }, 201);
+    return c.json(
+      {
+        id,
+        person_id: personId,
+        ...d,
+        monthly_amount: toMajorUnits(d.monthly_amount_minor),
+        created_at: now,
+      },
+      201,
+    );
   },
 );
 
@@ -375,24 +396,26 @@ orgRoutes.get('/v1/orgs/:orgId/payroll/summary', requirePermission('hr:org.admin
   const month =
     c.req.query('month') ?? new Date(systemClock.now() * 1000).toISOString().slice(0, 7);
   if (!isValidMonth(month)) return problem(c, 422, 'invalid_month');
+  const bounds = monthBounds(month);
 
-  const monthStart = `${month}-01`;
-  const monthEnd = `${month}-31`;
-
-  const [peopleRes, termsRes, leavesRes] = await c.env.DB.batch([
+  const [peopleRes, termsRes, leavesRes, holidaysRes] = await c.env.DB.batch([
     c.env.DB.prepare(
       "SELECT id, full_name, employment_type FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name ASC",
     ).bind(orgId),
     c.env.DB.prepare(
-      'SELECT person_id, currency, monthly_amount, payment_day, effective_from FROM compensation_terms WHERE org_id = ?',
-    ).bind(orgId),
+      `SELECT person_id, currency, monthly_amount_minor, payment_day, effective_from
+       FROM compensation_terms WHERE org_id = ? AND effective_from <= ?`,
+    ).bind(orgId, bounds.last),
     c.env.DB.prepare(
-      `SELECT lr.person_id, lp.leave_type, lr.days
+      `SELECT lr.person_id, lp.leave_type, lr.start_date, lr.end_date, lr.days
        FROM leave_requests lr
-       JOIN leave_policies lp ON lp.id = lr.policy_id
+       JOIN leave_policies lp ON lp.id = lr.policy_id AND lp.org_id = lr.org_id
        WHERE lr.org_id = ? AND lr.status = 'approved'
          AND lr.start_date <= ? AND lr.end_date >= ?`,
-    ).bind(orgId, monthEnd, monthStart),
+    ).bind(orgId, bounds.last, bounds.first),
+    c.env.DB.prepare(
+      'SELECT date FROM org_holidays WHERE org_id = ? AND date >= ? AND date <= ?',
+    ).bind(orgId, bounds.first, bounds.last),
   ]);
 
   const summary = buildMonthlyPayrollSummary({
@@ -402,18 +425,9 @@ orgRoutes.get('/v1/orgs/:orgId/payroll/summary', requirePermission('hr:org.admin
       full_name: string;
       employment_type: string;
     }[],
-    terms: (termsRes?.results ?? []) as {
-      person_id: string;
-      currency: Currency;
-      monthly_amount: number;
-      payment_day: number;
-      effective_from: string;
-    }[],
-    approvedLeaves: (leavesRes?.results ?? []) as {
-      person_id: string;
-      leave_type: string;
-      days: number;
-    }[],
+    terms: (termsRes?.results ?? []) as CompensationTerm[],
+    approvedLeaves: (leavesRes?.results ?? []) as ApprovedLeave[],
+    holidayDates: new Set(((holidaysRes?.results ?? []) as { date: string }[]).map((h) => h.date)),
   });
 
   return c.json(summary);
