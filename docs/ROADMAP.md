@@ -129,3 +129,8 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
 - **WP-37: Leaving With Dignity** (`done`) — a last day and a reason category (no free text), leaving tasks (exit shura, handover, access, final pay with unused leave, SGK notice, certificate), payroll to the last day plus unused annual leave (İş K. md. 59), the record closing after the last day, and a printable certificate of employment (md. 28).
 - **WP-38: The Weekday Email** (`done`) — 09:17 in Türkiye on weekdays, one email per person listing what they owe others that day (late candidate answers, leave to decide, check-ins due, covenants to accept); nothing owed, nothing sent; the person's own switch on Kaydım.
 - **WP-39: Full Organization Export** (`done`) — every record as one JSON file for admins after a strong sign-in, secrets left out, audited.
+
+## Phase 12: Answerable Hiring (2026-12-05)
+
+- **WP-40: Hiring Managers by Name** (`done`) — chosen from the team when an opening is made or edited, validated as someone still here, shown on the board; the weekday email reaches them for late answers.
+- **WP-41: Public Answer Track Record** (`done`) — an admin may show candidates, on the careers pages, how often the answer promise was kept over 180 days and the median time to a first answer; off by default, shown only from five settled applications, never a name.

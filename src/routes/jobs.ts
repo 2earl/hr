@@ -90,6 +90,15 @@ jobRoutes.get('/v1/orgs/:orgId/jobs', requirePermission('hr:jobs.read'), async (
   return c.json({ jobs: rows.results });
 });
 
+/** A hiring manager is someone in the organization's HR record who is still here. */
+async function isPersonHere(db: D1Database, orgId: string, personId: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT id FROM people WHERE id = ? AND org_id = ? AND status != 'terminated'")
+    .bind(personId, orgId)
+    .first<{ id: string }>();
+  return row !== null;
+}
+
 jobRoutes.post('/v1/orgs/:orgId/jobs', requirePermission('hr:jobs.write'), async (c) => {
   const orgId = c.req.param('orgId');
   const auth = getAuth(c);
@@ -98,6 +107,13 @@ jobRoutes.post('/v1/orgs/:orgId/jobs', requirePermission('hr:jobs.write'), async
 
   const parsed = validateJobInput(body);
   if (!parsed.ok) return problem(c, 422, parsed.error);
+  if (parsed.data.hiring_manager_id === '') parsed.data.hiring_manager_id = null;
+  if (
+    parsed.data.hiring_manager_id &&
+    !(await isPersonHere(c.env.DB, orgId, parsed.data.hiring_manager_id))
+  ) {
+    return problem(c, 422, 'invalid_hiring_manager');
+  }
 
   const now = systemClock.now();
   const id = newId('job');
@@ -199,12 +215,32 @@ jobRoutes.patch(
       typeof body.description === 'string' ? body.description.trim() : existing.description;
     const blindReview =
       typeof body.blind_review === 'boolean' ? (body.blind_review ? 1 : 0) : existing.blind_review;
+    // Who answers for this opening: a person here, or nobody (empty or null clears it).
+    let hiringManager = existing.hiring_manager_id;
+    if (body.hiring_manager_id === null || body.hiring_manager_id === '') hiringManager = null;
+    else if (typeof body.hiring_manager_id === 'string') {
+      if (!(await isPersonHere(c.env.DB, orgId, body.hiring_manager_id))) {
+        return problem(c, 422, 'invalid_hiring_manager');
+      }
+      hiringManager = body.hiring_manager_id;
+    }
 
     await c.env.DB.prepare(
-      `UPDATE jobs SET title = ?, description = ?, status = ?, blind_review = ?, published_at = ?, updated_at = ?
+      `UPDATE jobs SET title = ?, description = ?, status = ?, blind_review = ?, hiring_manager_id = ?,
+              published_at = ?, updated_at = ?
        WHERE id = ? AND org_id = ?`,
     )
-      .bind(title, description, nextStatus, blindReview, publishedAt, now, jobId, orgId)
+      .bind(
+        title,
+        description,
+        nextStatus,
+        blindReview,
+        hiringManager,
+        publishedAt,
+        now,
+        jobId,
+        orgId,
+      )
       .run();
 
     await appendAudit(c.env.DB, {
@@ -215,12 +251,17 @@ jobRoutes.patch(
       action: 'job.updated',
       target_type: 'job',
       target_id: jobId,
-      detail: { status: nextStatus, blind_review: blindReview === 1 },
+      detail: {
+        status: nextStatus,
+        blind_review: blindReview === 1,
+        hiring_manager_changed: hiringManager !== existing.hiring_manager_id,
+      },
     });
 
     return c.json({
       id: jobId,
       status: nextStatus,
+      hiring_manager_id: hiringManager,
       blind_review: blindReview === 1,
       published_at: publishedAt,
       updated_at: now,

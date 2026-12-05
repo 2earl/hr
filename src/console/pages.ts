@@ -456,8 +456,20 @@ interface JobRow {
 }
 
 /** Openings with their pipeline at a glance, and a new opening. */
+/** People who can answer for an opening (the hiring manager select). */
+async function hiringManagerOptions(ctx: PageCtx): Promise<[string, string][]> {
+  const rows = await ctx.db
+    .prepare(
+      "SELECT id, full_name FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name LIMIT 500",
+    )
+    .bind(ctx.org.id)
+    .all<{ id: string; full_name: string }>();
+  return [['', '—'], ...rows.results.map((r): [string, string] => [r.id, r.full_name])];
+}
+
 export async function renderHiring(ctx: PageCtx): Promise<string> {
   const { db, org, ws, text, can, lang } = ctx;
+  const managers = can.has('hr:jobs.write') ? await hiringManagerOptions(ctx) : [];
   const jobs = await db
     .prepare(
       `SELECT j.id, j.slug, j.title, j.department, j.location, j.status,
@@ -501,7 +513,8 @@ export async function renderHiring(ctx: PageCtx): Promise<string> {
           )}</div>
           <label class="field"><span>${escHtml(text.description)}</span><textarea id="new-job-description" name="description" required minlength="10" maxlength="20000" rows="6"></textarea></label>
           <label class="field"><span>${escHtml(text.requirements)}</span><textarea name="requirements" maxlength="10000" rows="4"></textarea></label>
-          ${selectWith('values_prompt', text.meetFirstPrompt, prompts, '')}`,
+          ${selectWith('values_prompt', text.meetFirstPrompt, prompts, '')}
+          ${selectWith('hiring_manager_id', ws.hiringManager, managers, '')}`,
         },
       )}${postingHelpers(ctx, 'new-job')}</div></details>`
     : '';
@@ -570,7 +583,10 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
   const { db, org, ws, text, lang } = ctx;
   const job = await db
     .prepare(
-      'SELECT id, title, description, status, blind_review FROM jobs WHERE id = ? AND org_id = ?',
+      `SELECT j.id, j.title, j.description, j.status, j.blind_review, j.hiring_manager_id,
+              p.full_name AS hiring_manager_name
+       FROM jobs j LEFT JOIN people p ON p.id = j.hiring_manager_id AND p.org_id = j.org_id
+       WHERE j.id = ? AND j.org_id = ?`,
     )
     .bind(jobId, org.id)
     .first<{
@@ -579,8 +595,11 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
       description: string;
       status: string;
       blind_review: number;
+      hiring_manager_id: string | null;
+      hiring_manager_name: string | null;
     }>();
   if (!job) return null;
+  const managers = ctx.can.has('hr:jobs.write') ? await hiringManagerOptions(ctx) : [];
   const edit = ctx.can.has('hr:jobs.write')
     ? `<details class="panel"><summary class="panel-head" style="cursor:pointer"><h2>${escHtml(ws.editJob)}</h2></summary><div class="panel-body">${apiForm(
         {
@@ -590,6 +609,7 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
           error: text.saveFailed,
           inner: `${input('title', text.jobTitle, 'text', `id="edit-job-title" required minlength="2" maxlength="140" value="${escHtml(job.title)}"`)}
           <label class="field"><span>${escHtml(text.description)}</span><textarea id="edit-job-description" name="description" required minlength="10" maxlength="20000" rows="8">${escHtml(job.description)}</textarea></label>
+          ${selectWith('hiring_manager_id', ws.hiringManager, managers, job.hiring_manager_id ?? '')}
           <label class="check"><input type="checkbox" name="blind_review"${job.blind_review ? ' checked' : ''} /> <span>${escHtml(ws.blindReview)}</span></label>`,
         },
       )}${postingHelpers(ctx, 'edit-job')}</div></details>`
@@ -639,7 +659,7 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
       .join('')}</section>`;
   }).join('');
   return `<p><a href="${sectionHref('jobs', lang)}">${escHtml(text.backToJobs)}</a></p>
-    ${pageHead(job.title, ws.statusPageNote, status(lbl(ctx, job.status), job.status === 'published' ? 'good' : 'wait'))}
+    ${pageHead(job.title, job.hiring_manager_name ? `${ws.hiringManagerIs(job.hiring_manager_name)} · ${ws.statusPageNote}` : ws.statusPageNote, status(lbl(ctx, job.status), job.status === 'published' ? 'good' : 'wait'))}
     ${edit}
     <div class="board">${columns}</div>
     ${archived ? `<p class="muted">${escHtml(lbl(ctx, 'archived'))}: ${archived}</p>` : ''}
@@ -1180,7 +1200,7 @@ export async function renderSettings(ctx: PageCtx, stepUpCard: string): Promise<
   const [orgRes, polRes, holRes] = await db.batch([
     db
       .prepare(
-        'SELECT response_sla_days, blind_review_default, retention_days FROM orgs WHERE id = ?',
+        'SELECT response_sla_days, blind_review_default, retention_days, publish_promises FROM orgs WHERE id = ?',
       )
       .bind(org.id),
     db
@@ -1198,6 +1218,7 @@ export async function renderSettings(ctx: PageCtx, stepUpCard: string): Promise<
     response_sla_days?: number;
     blind_review_default?: number;
     retention_days?: number;
+    publish_promises?: number;
   };
   const orgSettings = can.has('hr:org.admin')
     ? ctx.strong
@@ -1210,7 +1231,8 @@ export async function renderSettings(ctx: PageCtx, stepUpCard: string): Promise<
             error: text.saveFailed,
             number: 'response_sla_days,retention_days',
             inner: `<div class="row">${input('response_sla_days', ws.responseDays, 'number', `required min="1" max="30" value="${o.response_sla_days ?? 7}"`)}${input('retention_days', ws.retentionDays, 'number', `required min="30" max="3650" value="${o.retention_days ?? 365}"`)}</div>
-              <label class="check"><input type="checkbox" name="blind_review_default"${o.blind_review_default ? ' checked' : ''} /> <span>${escHtml(ws.blindDefault)}</span></label>`,
+              <label class="check"><input type="checkbox" name="blind_review_default"${o.blind_review_default ? ' checked' : ''} /> <span>${escHtml(ws.blindDefault)}</span></label>
+              <label class="check"><input type="checkbox" name="publish_promises"${o.publish_promises ? ' checked' : ''} /> <span>${escHtml(ws.publishPromises)}</span></label>`,
           }),
           {
             current: true,

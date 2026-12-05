@@ -32,6 +32,8 @@ export interface OrgRecord {
   retention_days: number;
   response_sla_days: number;
   blind_review_default: number;
+  /** Show candidates the answer track record on the careers pages (WP-41). */
+  publish_promises?: number;
   created_at: number;
   updated_at: number;
 }

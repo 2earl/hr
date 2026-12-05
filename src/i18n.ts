@@ -23,6 +23,8 @@ export interface Dictionary {
   intern: string;
   euHostedNotice: string;
   privacyLink: string;
+  trackRecord: (percent: number, days: number, settled: number, window: number) => string;
+  trackRecordMedian: (days: string) => string;
   fullName: string;
   email: string;
   phoneOptional: string;
@@ -64,6 +66,9 @@ const TR: Dictionary = {
   intern: 'Stajyer',
   euHostedNotice: 'AB bölgesinde barındırılır · KVKK & GDPR uyumlu',
   privacyLink: 'Gizlilik ve aydınlatma metni',
+  trackRecord: (percent, days, settled, window) =>
+    `Bu söz tutuluyor mu? Son ${window} günde yanıt süresi dolan ${settled} başvuruda, ${days} gün içinde yanıt verilme oranı: %${percent}.`,
+  trackRecordMedian: (days) => `İlk yanıta kadar geçen süre (ortanca): ${days}.`,
   fullName: 'Ad soyad',
   email: 'E-posta',
   phoneOptional: 'Telefon (isteğe bağlı)',
@@ -105,6 +110,9 @@ const EN: Dictionary = {
   intern: 'Intern',
   euHostedNotice: 'EU-hosted · GDPR & KVKK compliant',
   privacyLink: 'Privacy notice',
+  trackRecord: (percent, days, settled, window) =>
+    `Is the promise kept? Of the ${settled} applications whose answer was due in the last ${window} days, ${percent}% were answered within ${days} days.`,
+  trackRecordMedian: (days) => `Time to a first answer (median): ${days}.`,
   fullName: 'Full name',
   email: 'Email',
   phoneOptional: 'Phone (optional)',
@@ -1322,6 +1330,9 @@ export interface WorkspaceText {
   ai: AiText;
   exportAll: string;
   exportAllLede: string;
+  hiringManager: string;
+  publishPromises: string;
+  hiringManagerIs: (name: string) => string;
   digest: {
     heading: string;
     lede: string;
@@ -1513,6 +1524,10 @@ const WORKSPACE_TR: WorkspaceText = {
     notConfigured: 'Hizmet anahtarı henüz tanımlı değil; açık olsa da yardım çalışmaz.',
     usage: (n) => `Bu ay ${n.toLocaleString('tr-TR')} istek`,
   },
+  publishPromises:
+    'Adaylara yanıt sicilimizi kariyer sayfasında göster (en az 5 başvurudan sonra; kişi bilgisi içermez)',
+  hiringManager: 'İşe alım sorumlusu (gecikenler sabah e-postasıyla ona da gider)',
+  hiringManagerIs: (name) => `İşe alım sorumlusu: ${name}`,
   exportAll: 'Tüm verileri indir (JSON)',
   exportAllLede:
     'Kurumun HR’daki her kaydı (kişiler, işe alım, izinler, güven kayıtları, ücretler, denetim kaydı) makinece okunur tek bir dosyada. Kilitlenme yok: istediğiniz an alıp gidebilirsiniz.',
@@ -1747,6 +1762,10 @@ const WORKSPACE_EN: WorkspaceText = {
     notConfigured: 'The service key isn’t set yet; AI help won’t work even when on.',
     usage: (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'request' : 'requests'} this month`,
   },
+  publishPromises:
+    'Show candidates our answer track record on the careers pages (from 5 applications up; no personal data)',
+  hiringManager: 'Hiring manager (also gets late answers in the morning email)',
+  hiringManagerIs: (name) => `Hiring manager: ${name}`,
   exportAll: 'Download all data (JSON)',
   exportAllLede:
     'Every record the organization keeps in HR (people, hiring, leave, trust records, pay, the audit log) in one machine-readable file. No lock-in: take it and leave whenever you like.',
@@ -1858,6 +1877,7 @@ const UI_TR: UiMessages = {
     invalid_text: ['Önce en az birkaç cümle yazın.', 'text'],
     invalid_kind: ['Mesaj türünü seçin.', 'kind'],
     invalid_end_date: ['Son çalışma gününü seçin.', 'end_date'],
+    invalid_hiring_manager: ['İşe alım sorumlusunu ekipten seçin.', 'hiring_manager_id'],
     end_before_start: ['Son gün, işe başlama tarihinden önce olamaz.', 'end_date'],
     invalid_leaving_reason: ['Bir neden türü seçin.', 'reason'],
     invalid_name: ['Ad 2 ile 120 karakter arasında olmalı.', 'full_name', 'name'],
@@ -1938,6 +1958,7 @@ const UI_EN: UiMessages = {
     invalid_text: ['Write at least a few sentences first.', 'text'],
     invalid_kind: ['Choose the kind of message.', 'kind'],
     invalid_end_date: ['Choose the last working day.', 'end_date'],
+    invalid_hiring_manager: ['Choose the hiring manager from the team.', 'hiring_manager_id'],
     end_before_start: ['The last day can’t be before the start date.', 'end_date'],
     invalid_leaving_reason: ['Choose a reason.', 'reason'],
     invalid_name: ['The name must be 2 to 120 characters.', 'full_name', 'name'],

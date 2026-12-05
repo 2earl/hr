@@ -142,12 +142,18 @@ orgRoutes.patch(
           ? 1
           : 0
         : existing.blind_review_default;
+    const publishPromises =
+      typeof body.publish_promises === 'boolean'
+        ? body.publish_promises
+          ? 1
+          : 0
+        : (existing.publish_promises ?? 0);
 
     const now = systemClock.now();
     await c.env.DB.prepare(
       `UPDATE orgs
      SET scim_enabled = ?, sso_enforced = ?, retention_days = ?, response_sla_days = ?,
-         blind_review_default = ?, updated_at = ?
+         blind_review_default = ?, publish_promises = ?, updated_at = ?
      WHERE id = ?`,
     )
       .bind(
@@ -156,6 +162,7 @@ orgRoutes.patch(
         retentionDays,
         responseSlaDays,
         blindReviewDefault,
+        publishPromises,
         now,
         orgId,
       )
@@ -175,6 +182,7 @@ orgRoutes.patch(
         retention_days: retentionDays,
         response_sla_days: responseSlaDays,
         blind_review_default: blindReviewDefault === 1,
+        publish_promises: publishPromises === 1,
       },
     });
 
