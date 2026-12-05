@@ -216,6 +216,8 @@ export async function handleFormPost(
     );
   }
   note(typeof data.message === 'string' ? data.message : success || ui.saved);
+  if (typeof data.next === 'string' && /^\/(?!\/)/.test(data.next))
+    return c.redirect(data.next, 303);
   const redirect = get('_redirect');
   const allowed =
     (redirect.startsWith('/') && !redirect.startsWith('//')) ||

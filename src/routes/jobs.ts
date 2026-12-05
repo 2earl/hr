@@ -639,7 +639,7 @@ jobRoutes.post(
     const customNote = typeof body.note === 'string' ? body.note.slice(0, 2000) : undefined;
 
     const row = await c.env.DB.prepare(
-      `SELECT c.id, c.stage, c.email, j.title AS job_title, o.name AS org_name, o.response_sla_days
+      `SELECT c.id, c.stage, c.email, j.title AS job_title, o.name AS org_name, o.response_sla_days, o.contact_email
        FROM candidates c
        JOIN jobs j ON j.id = c.job_id
        JOIN orgs o ON o.id = c.org_id
@@ -653,6 +653,7 @@ jobRoutes.post(
         job_title: string;
         org_name: string;
         response_sla_days: number;
+        contact_email: string | null;
       }>();
     if (!row) return problem(c, 404, 'candidate_not_found');
 
@@ -712,7 +713,8 @@ jobRoutes.post(
       fromName: row.org_name,
       subject: template.subject,
       paragraphs: [template.body, mt.replyFooter],
-      footer: mt.footer(row.org_name),
+      footer: row.contact_email ? mt.footerReply(row.org_name) : mt.footer(row.org_name),
+      replyTo: row.contact_email,
     });
 
     return c.json(

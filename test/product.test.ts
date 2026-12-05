@@ -58,8 +58,9 @@ describe('setting up and running an organization from the console', () => {
     const cookie = await session('usr_admin');
     const html = await (await get('/app', { cookie })).text();
     expect(html).toContain('İK’yı kurumunuz için kurun');
-    expect(html).toContain('data-api="/v1/orgs"');
-    expect(html).toContain(`data-extra="{&quot;id&quot;:&quot;${ORG}&quot;}"`);
+    // The setup proves an email first (WP-44); the API path for integrations stays.
+    expect(html).toContain('data-api="/v1/onboarding/start"');
+    expect(html).toContain(`&quot;org_id&quot;:&quot;${ORG}&quot;`);
 
     const made = await send(ADMIN, '/v1/orgs', { id: ORG, name: 'Ürün A.Ş.', slug: 'urun' });
     expect(made.status).toBe(201);

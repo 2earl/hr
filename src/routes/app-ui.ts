@@ -1,6 +1,7 @@
 import { type Context, Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { aiConfigured } from '../ai/claude';
+import { freeCareersSlug, openSetupOf, setupForm, verifyForm } from './onboarding';
 import { holds, isOrgMember, organizationsOf, orgRoleOf } from '../authz';
 import { escHtml, renderPage } from '../brand';
 import {
@@ -29,7 +30,6 @@ import {
 } from '../console/pages';
 import { loadSession, recentStrongSignIn } from '../session';
 import type { HrPermission } from '../domain/authz-manifest';
-import { slugify } from '../domain/recruiting';
 import {} from '../domain/firasah';
 import {} from '../domain/recruiting';
 import {} from '../domain/stewardship';
@@ -45,10 +45,10 @@ import type { AppEnv } from '../http';
 import {
   type ConsoleText,
   consoleText,
+  onboardingText,
   type Dictionary,
   type Lang,
   type PeopleOpsText,
-  type WorkspaceText,
   peopleOpsText,
   t,
   workspaceText,
@@ -158,7 +158,7 @@ async function chooser(
       (
         o,
       ) => `<li><span class="ico${enabled.has(o.orgId) ? ' good' : ''}" aria-hidden="true">${escHtml(o.name.slice(0, 1).toLocaleUpperCase(lang))}</span>
-        <div class="what"><strong>${escHtml(o.name)}</strong><small>${escHtml(ws.roles[o.role] ?? o.role)} · ${escHtml(enabled.has(o.orgId) ? ws.hrOn : ws.hrOff)}</small></div>
+        <div class="what"><strong>${escHtml(o.name)}</strong><small>${escHtml(ws.roles[o.role] ?? o.role)} · ${escHtml(o.team && !enabled.has(o.orgId) ? onboardingText(lang).teamNote : enabled.has(o.orgId) ? ws.hrOn : ws.hrOff)}</small></div>
         <form method="post" action="/app/org" class="end"><input type="hidden" name="org" value="${escHtml(o.orgId)}" /><input type="hidden" name="csrf" value="${escHtml(csrf)}" />
           <button class="btn-quiet" type="submit" aria-label="${escHtml(`${text.open}: ${o.name}`)}">${escHtml(text.open)}</button></form></li>`,
     )
@@ -168,10 +168,40 @@ async function chooser(
     lang,
     text.chooseOrg,
     `<header class="page-head"><div><h1>${escHtml(text.chooseOrg)}</h1><p>${escHtml(ws.chooseLede)}</p></div></header>
-     <section class="panel"><ul class="rows">${list}</ul></section>`,
+     <section class="panel"><ul class="rows">${list}</ul></section>
+     <section class="panel"><div class="panel-body"><p>${escHtml(onboardingText(lang).createNewLede)}</p><p><a class="btn-quiet" href="/app/new">${escHtml(onboardingText(lang).createNew)}</a></p></div></section>`,
     csrf,
   );
 }
+
+// A new organization for HR, with any name (WP-44).
+appUiRoutes.get('/app/new', async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect('/auth/login?next=/app/new', 302);
+  const lang = await resolveLang(c, session.user_id);
+  c.header('cache-control', 'no-store');
+  return c.html(
+    gate(
+      c,
+      lang,
+      onboardingText(lang).newTitle,
+      setupForm(lang, { mode: 'new', name: '', slug: '' }),
+      session.csrf_token,
+    ),
+  );
+});
+
+appUiRoutes.get('/app/new/verify', async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect('/auth/login?next=/app/new', 302);
+  const lang = await resolveLang(c, session.user_id);
+  c.header('cache-control', 'no-store');
+  const setup = await openSetupOf(c.env.DB, c.req.query('s'), session.user_id);
+  if (!setup) return c.redirect('/app/new', 303);
+  return c.html(
+    gate(c, lang, onboardingText(lang).verifyTitle, verifyForm(lang, setup), session.csrf_token),
+  );
+});
 
 // The chooser again, to switch to another organization.
 appUiRoutes.get('/app/org', async (c) => {
@@ -237,17 +267,8 @@ appUiRoutes.get('/app', async (c) => {
     } catch {
       return c.html(notice(c, lang, text.authUnavailable, session.csrf_token), 503);
     }
-    if (orgs.length === 0) {
-      return c.html(
-        gate(
-          c,
-          lang,
-          dict.brandName,
-          `<section class="panel"><div class="panel-body"><p>${escHtml(text.noOrgYet)}</p><p><a class="btn" href="${escHtml(`${c.env.LOGIN_ORIGIN}/account/orgs`)}">${escHtml(text.createOrg)}</a></p></div></section>`,
-          session.csrf_token,
-        ),
-      );
-    }
+    // No organization yet: make one here, with any name.
+    if (orgs.length === 0) return c.redirect('/app/new', 303);
     if (orgs.length > 1) return c.html(await chooser(c, lang, orgs, session.csrf_token));
     orgId = orgs[0]?.orgId ?? null;
     if (!orgId) return c.html(notice(c, lang, text.noOrg, session.csrf_token));
@@ -304,16 +325,20 @@ appUiRoutes.get('/app', async (c) => {
       membership = undefined;
     }
     const ws = workspaceText(lang);
+    const ot = onboardingText(lang);
     const canSetUp = role === 'owner' || role === 'admin';
-    const body = canSetUp
-      ? renderSetup(
-          orgId,
-          text,
-          ws,
-          membership?.name ?? '',
-          await freeSlug(c.env.DB, membership?.name ?? ''),
-        )
-      : `<section class="panel"><div class="panel-body"><p>${escHtml(ws.setupAskAdmin)}</p><p><a href="/app/org">${escHtml(text.changeOrg)}</a></p></div></section>`;
+    const createNew = `<section class="panel"><div class="panel-body"><p>${escHtml(ot.createNewLede)}</p><p><a class="btn" href="/app/new">${escHtml(ot.createNew)}</a> <a href="/app/org">${escHtml(text.changeOrg)}</a></p></div></section>`;
+    // A team (a 2earl app's own staff group) can't be HR's customer: offer a new organization.
+    const body = membership?.team
+      ? `<section class="panel"><div class="panel-body"><p><strong>${escHtml(membership.name)}</strong> — ${escHtml(ot.teamNote)}</p></div></section>${createNew}`
+      : canSetUp
+        ? `${setupForm(lang, {
+            mode: 'existing',
+            orgId,
+            name: membership?.name ?? '',
+            slug: await freeCareersSlug(c.env.DB, membership?.name ?? ''),
+          })}${createNew}`
+        : `<section class="panel"><div class="panel-body"><p>${escHtml(ws.setupAskAdmin)}</p></div></section>${createNew}`;
     return c.html(gate(c, lang, text.setupTitle, body, session.csrf_token));
   }
 
@@ -457,44 +482,6 @@ interface OrgRow {
   slug: string;
   status: string;
   ai_enabled?: number;
-}
-
-/** A careers address not yet taken, from the organization's name. */
-async function freeSlug(db: D1Database, name: string): Promise<string> {
-  const base =
-    slugify(
-      name
-        .replace(/ı/g, 'i')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, ''),
-    ) || 'kurum';
-  for (let n = 1; n < 50; n++) {
-    const candidate = n === 1 ? base : `${base}-${n}`;
-    const taken = await db.prepare('SELECT 1 FROM orgs WHERE slug = ?').bind(candidate).first();
-    if (!taken) return candidate;
-  }
-  return `${base}-${Date.now() % 100000}`;
-}
-
-function renderSetup(
-  orgId: string,
-  text: ConsoleText,
-  ws: WorkspaceText,
-  name: string,
-  slug: string,
-): string {
-  return `<header class="page-head"><div><h1>${escHtml(text.setupTitle)}</h1></div></header>
-    <section class="panel current"><div class="panel-body">
-    <ul class="checks">${ws.setupWill.map((l) => `<li>${escHtml(l)}</li>`).join('')}</ul>
-    ${apiForm({
-      api: '/v1/orgs',
-      extra: { id: orgId },
-      submit: text.setupSubmit,
-      error: text.setupFailed,
-      inner: `${input('name', text.setupName, 'text', `required minlength="2" maxlength="120" value="${escHtml(name)}"`)}
-        ${input('slug', text.setupSlug, 'text', `required pattern="[a-z0-9-]{2,64}" maxlength="64" value="${escHtml(slug)}"`, text.setupSlugHint)}`,
-    })}
-  </div></section>`;
 }
 
 /** Add many people from CSV (people stewards). */

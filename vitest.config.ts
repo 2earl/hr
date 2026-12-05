@@ -67,6 +67,7 @@ const loginStandIn = {
       selfEnrol: { ok: true, status: 'active', enrolled: true },
       enrolCalls: [],
       memberships: [],
+      created: [],
       // The account's language (login DESIGN §4.31), by user ID.
       locales: new Map(),
     };
@@ -153,6 +154,7 @@ const loginStandIn = {
         state.selfEnrol = { ok: true, status: 'active', enrolled: true };
         state.enrolCalls = [];
         state.memberships = [];
+        state.created = [];
       }
       async testMemberships(list) { state.memberships = list; }
       async testOrgRole(role) { state.orgRole = role; }
@@ -180,6 +182,12 @@ const loginStandIn = {
     export class OrganizationProvisioning extends WorkerEntrypoint {
       async hasAddress() { return true; }
       async create() { return { ok: true }; }
+      async createSelfService({ ownerId, name, service }) {
+        if (state.down) throw new Error('login_down');
+        state.created.push({ ownerId, name, service });
+        return { ok: true, orgId: 'org_made_' + state.created.length };
+      }
+      async testCreated() { return state.created; }
       async enrolSelfService({ userId, orgId, service }) {
         if (state.down) throw new Error('login_down');
         state.enrolCalls.push({ via: 'self_service', orgId, by: userId, service });

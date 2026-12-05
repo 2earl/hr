@@ -13,10 +13,10 @@ import {
   toMajorUnits,
   validateCompensationInput,
 } from '../domain/payroll';
-import { DEFAULT_LEAVE_POLICIES, DEFAULT_TR_HIJRI_HOLIDAYS } from '../domain/holidays';
 import { slugify } from '../domain/recruiting';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
+import { createHrOrg } from '../org-setup';
 
 export const orgRoutes = new Hono<AppEnv>();
 
@@ -61,44 +61,14 @@ orgRoutes.post('/v1/orgs', async (c) => {
   if (enrolment === 'suspended') return problem(c, 409, 'hr_suspended');
 
   const now = systemClock.now();
-  try {
-    await c.env.DB.prepare(
-      `INSERT INTO orgs (id, name, slug, status, created_at, updated_at)
-       VALUES (?, ?, ?, 'active', ?, ?)`,
-    )
-      .bind(id, name, slug, now, now)
-      .run();
-  } catch {
-    return problem(c, 409, 'org_already_exists');
-  }
-
-  // Eids and national holidays are in the calendar from day one, so leave never counts them.
-  // So is an annual leave type, so people can ask for leave on day one.
-  await c.env.DB.batch([
-    ...DEFAULT_TR_HIJRI_HOLIDAYS.map((h) =>
-      c.env.DB.prepare(
-        `INSERT OR IGNORE INTO org_holidays (id, org_id, date, name, kind, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).bind(newId('hol'), id, h.date, h.name, h.kind, now),
-    ),
-    ...DEFAULT_LEAVE_POLICIES.map((p) =>
-      c.env.DB.prepare(
-        `INSERT INTO leave_policies (id, org_id, name, leave_type, annual_days, requires_approval, created_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?)`,
-      ).bind(newId('lp'), id, p.name, p.leave_type, p.annual_days, now),
-    ),
-  ]);
-
-  await appendAudit(c.env.DB, {
-    org_id: id,
-    at: now,
-    actor_type: auth.subject.type,
-    actor_id: auth.subject.id,
-    action: 'org.enrolled',
-    target_type: 'org',
-    target_id: id,
-    detail: { slug },
+  const made = await createHrOrg(c.env.DB, {
+    id,
+    name,
+    slug,
+    actor: { type: auth.subject.type, id: auth.subject.id },
+    now,
   });
+  if (!made.ok) return problem(c, 409, made.error);
 
   return c.json({ id, name, slug, status: 'active', created_at: now }, 201);
 });
