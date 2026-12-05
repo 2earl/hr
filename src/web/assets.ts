@@ -18,6 +18,20 @@ export const FORMS_JS = `'use strict';
   const meta = document.querySelector('meta[name="csrf-token"]');
   const csrf = meta ? meta.getAttribute('content') : '';
   const list = (v) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
+  // <input data-filter="x"> narrows <ul data-filtered="x"> to rows whose data-search contains
+  // every word typed (Turkish dotted/dotless i folded).
+  const fold = (v) => v.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+  document.addEventListener('input', (event) => {
+    const box = event.target;
+    if (!(box instanceof HTMLInputElement) || !box.dataset.filter) return;
+    const list = document.querySelector('[data-filtered="' + box.dataset.filter + '"]');
+    if (!list) return;
+    const words = fold(box.value).split(/\\s+/).filter(Boolean);
+    for (const row of list.querySelectorAll('[data-search]')) {
+      const text = fold(row.getAttribute('data-search') || '');
+      row.hidden = !words.every((w) => text.includes(w));
+    }
+  });
   document.addEventListener('submit', async (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !form.dataset.api) return;

@@ -111,7 +111,10 @@ describe('setting up and running an organization from the console', () => {
     expect(applied.status).toBe(201);
     const cand = (await applied.json()) as { id: string };
 
-    const view = await (await get(`/app?tab=jobs&job=${job.id}`, { cookie })).text();
+    const board = await (await get(`/app?tab=jobs&job=${job.id}`, { cookie })).text();
+    expect(board).toContain('Zeynep Ak');
+    expect(board).toContain(`candidate=${cand.id}`);
+    const view = await (await get(`/app?tab=jobs&candidate=${cand.id}`, { cookie })).text();
     expect(view).toContain('Zeynep Ak');
     expect(view).toContain('Nazik ret');
     expect(view).toContain(`/candidates/${cand.id}/stage`);
@@ -122,9 +125,11 @@ describe('setting up and running an organization from the console', () => {
       headers: { authorization: ADMIN, 'content-type': 'application/json' },
       body: JSON.stringify({ blind_review: true }),
     });
-    const blind = await (await get(`/app?tab=jobs&job=${job.id}`, { cookie })).text();
-    expect(blind).not.toContain('Zeynep Ak');
-    expect(blind).not.toContain('zeynep@example.org');
+    for (const path of [`/app?tab=jobs&job=${job.id}`, `/app?tab=jobs&candidate=${cand.id}`]) {
+      const blind = await (await get(path, { cookie })).text();
+      expect(blind).not.toContain('Zeynep Ak');
+      expect(blind).not.toContain('zeynep@example.org');
+    }
   });
 
   it('limits applications from one address', async () => {
@@ -248,12 +253,13 @@ describe('leave rules', () => {
     expect(decided.status).toBe(403);
     expect(await decided.json()).toEqual({ error: 'own_leave' });
 
+    // The admin's own request is not among those they decide.
     const html = await (await get('/app?tab=leave', { cookie: await session('usr_admin') })).text();
-    expect(html).toContain('Kendi izninizi siz onaylayamazsınız.');
+    expect(html).not.toContain(`/leave/requests/${req.id}/decision`);
   });
 
   it('shows the person a leave form on their own record', async () => {
-    const html = await (await get('/app', { cookie: await session('usr_ayse') })).text();
+    const html = await (await get('/app?tab=me', { cookie: await session('usr_ayse') })).text();
     expect(html).toContain('İzin iste');
     expect(html).toContain('Yıllık izin');
     expect(html).toContain(`&quot;person_id&quot;:&quot;${ayse}&quot;`);

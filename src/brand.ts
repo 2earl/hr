@@ -1,4 +1,5 @@
 import { type Lang, t } from './i18n';
+import { WORKSPACE_CSS } from './console/workspace-css';
 import { PAGE_CSS } from './web/assets';
 
 /**
@@ -138,6 +139,8 @@ export interface PageOptions {
   csrf?: string;
   /** The page's description for search engines and link previews. */
   description?: string;
+  /** The body is a full-width layout of its own (the console's workspace), not a column. */
+  workspace?: boolean;
 }
 
 export function renderPage(
@@ -164,13 +167,17 @@ export function renderPage(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escHtml(title)} — ${escHtml(dict.brandName)}</title>
   ${head}
-  <style>${BRAND_CSS}${PAGE_CSS}</style>
+  <style>${BRAND_CSS}${PAGE_CSS}${options.workspace ? WORKSPACE_CSS : ''}</style>
 </head>
-<body>
-  <main class="wrap">
+<body${options.workspace ? ' class="workspace"' : ''}>
+  ${
+    options.workspace
+      ? bodyHtml
+      : `<main class="wrap">
     ${bodyHtml}
     <footer class="muted">${escHtml(dict.euHostedNotice)}</footer>
-  </main>${script}
+  </main>`
+  }${script}
 </body>
 </html>`;
 }

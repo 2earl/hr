@@ -23,6 +23,7 @@
 
 ## Notes for the next session
 
+- **2026-12-05, WP-24:** the console is a workspace (`src/console/`): `layout.ts` (shell, page head, stats, panels, rows, the promise pair), `pages.ts` (Today, hiring, board, candidate, people, time off, settings, audit), `forms.ts`. Known gap against the theme's principle 8: console forms need the script (`/assets/forms.js`); without it they don't send. Tests: `test/workspace.test.ts`.
 - **2026-12-05, security review (`test/security.test.ts`):**
   - Console session IDs were the cookie's secret itself; only its SHA-256 is stored now (migration 0012 signs everyone out once).
   - A session took the organization named in `/auth/login?org=` when login's token had none; now only login's token decides.

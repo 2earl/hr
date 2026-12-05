@@ -93,3 +93,12 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
 - **WP-21: Person Page** (`done`) — `/app?tab=people&person=…`: profile and edit (manager must be in the organization and not the person; one login account per person, link changes audited), onboarding tasks (now Turkish; migration 0011 rewrites the old English defaults), the trust ledger by the WP-13 rules with forms to write covenants, check-ins and Naseehah and to accept a covenant for the organization, and pay for organization admins. The people tab lists 30/60/90-day check-ins owed (to stewards for everyone, to managers for their reports).
 - **WP-22: Payroll Page & CSV** (`done`) — `/app?tab=payroll` (`hr:org.admin`): month picker, per-person table, totals per currency; `GET /v1/orgs/:orgId/payroll/summary.csv` for the accountant (cells guarded against spreadsheet formula injection).
 - **WP-23: Candidate Review in the Console** (`done`) — per candidate: reviews (score, recommendation, notes, optional Firasah observations shown only to reviewers), touchpoint notes, and a confirmation before a kind decline closes an application.
+
+## Phase 7: The Workspace (2026-12-05)
+
+- **WP-24: Console Redesign** (`done`) — after the 2earl dashboard layout (rail, top bar, page head, stats, cards with a head, rows), informed by how HiBob, Personio and Teamtailor-style tools place work (a home of things to do, who is away, a pipeline board, a team calendar), with HR's own signature: the promise pair (both sides of a mutual promise side by side).
+  - **Bugün / Today** (default): what waits for the reader (their reports' leave, check-ins owed, candidates whose answer is due or late, their own covenant, check-in and counsel), and _what the organization owes_: counts that score no one (candidates awaiting an answer, check-ins owed, covenants the organization hasn't accepted, leave awaiting a decision); who is away today (names only), new joiners.
+  - **İşe alım / Hiring**: openings with a per-stage funnel and late answers; a board per opening; a candidate page with the application, everything written to them, reviews, the Shura mirror (observations counted, never scored), touchpoints, stage moves, hire (interview or offer only) and erasure (outlined, asked twice, strong sign-in).
+  - **Ekip / People**: grouped by department, searchable, check-ins owed first.
+  - **İzin / Time off**: a month calendar (others see who is away, never why or what kind) and the leave this person decides.
+  - **Ayarlar / Settings** and **Denetim / Audit** (chain verified on the page).
