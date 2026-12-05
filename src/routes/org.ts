@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { appendAudit, listAuditLogs, verifyAuditChain } from '../audit';
 import { requireAuth } from '../auth/oidc';
-import { AuthzUnavailable, enrolOrgInLogin, requirePermission } from '../authz';
+import { AuthzUnavailable, enrolOrgInLogin, requirePermission, requireStepUp } from '../authz';
 import { newId } from '../crypto';
 import {
   type ApprovedLeave,
@@ -103,79 +103,92 @@ orgRoutes.post('/v1/orgs', async (c) => {
   return c.json({ id, name, slug, status: 'active', created_at: now }, 201);
 });
 
-orgRoutes.patch('/v1/orgs/:orgId/settings', requirePermission('hr:org.admin'), async (c) => {
-  const orgId = c.req.param('orgId');
-  const auth = getAuth(c);
-  const existing = await c.env.DB.prepare('SELECT * FROM orgs WHERE id = ?')
-    .bind(orgId)
-    .first<OrgRecord>();
-  if (!existing) return problem(c, 404, 'org_not_found');
+orgRoutes.patch(
+  '/v1/orgs/:orgId/settings',
+  requirePermission('hr:org.admin'),
+  requireStepUp(),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const existing = await c.env.DB.prepare('SELECT * FROM orgs WHERE id = ?')
+      .bind(orgId)
+      .first<OrgRecord>();
+    if (!existing) return problem(c, 404, 'org_not_found');
 
-  const body = await readJson(c);
-  if (!body) return problem(c, 400, 'invalid_json');
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
 
-  const scimEnabled =
-    typeof body.scim_enabled === 'boolean' ? (body.scim_enabled ? 1 : 0) : existing.scim_enabled;
-  const ssoEnforced =
-    typeof body.sso_enforced === 'boolean' ? (body.sso_enforced ? 1 : 0) : existing.sso_enforced;
-  const retentionDays =
-    typeof body.retention_days === 'number' &&
-    Number.isInteger(body.retention_days) &&
-    body.retention_days >= 30 &&
-    body.retention_days <= 3650
-      ? body.retention_days
-      : existing.retention_days;
-  const responseSlaDays =
-    typeof body.response_sla_days === 'number' &&
-    Number.isInteger(body.response_sla_days) &&
-    body.response_sla_days >= 1 &&
-    body.response_sla_days <= 30
-      ? body.response_sla_days
-      : existing.response_sla_days;
-  const blindReviewDefault =
-    typeof body.blind_review_default === 'boolean'
-      ? body.blind_review_default
-        ? 1
-        : 0
-      : existing.blind_review_default;
+    const scimEnabled =
+      typeof body.scim_enabled === 'boolean' ? (body.scim_enabled ? 1 : 0) : existing.scim_enabled;
+    const ssoEnforced =
+      typeof body.sso_enforced === 'boolean' ? (body.sso_enforced ? 1 : 0) : existing.sso_enforced;
+    const retentionDays =
+      typeof body.retention_days === 'number' &&
+      Number.isInteger(body.retention_days) &&
+      body.retention_days >= 30 &&
+      body.retention_days <= 3650
+        ? body.retention_days
+        : existing.retention_days;
+    const responseSlaDays =
+      typeof body.response_sla_days === 'number' &&
+      Number.isInteger(body.response_sla_days) &&
+      body.response_sla_days >= 1 &&
+      body.response_sla_days <= 30
+        ? body.response_sla_days
+        : existing.response_sla_days;
+    const blindReviewDefault =
+      typeof body.blind_review_default === 'boolean'
+        ? body.blind_review_default
+          ? 1
+          : 0
+        : existing.blind_review_default;
 
-  const now = systemClock.now();
-  await c.env.DB.prepare(
-    `UPDATE orgs
+    const now = systemClock.now();
+    await c.env.DB.prepare(
+      `UPDATE orgs
      SET scim_enabled = ?, sso_enforced = ?, retention_days = ?, response_sla_days = ?,
          blind_review_default = ?, updated_at = ?
      WHERE id = ?`,
-  )
-    .bind(scimEnabled, ssoEnforced, retentionDays, responseSlaDays, blindReviewDefault, now, orgId)
-    .run();
+    )
+      .bind(
+        scimEnabled,
+        ssoEnforced,
+        retentionDays,
+        responseSlaDays,
+        blindReviewDefault,
+        now,
+        orgId,
+      )
+      .run();
 
-  await appendAudit(c.env.DB, {
-    org_id: orgId,
-    at: now,
-    actor_type: auth.subject.type,
-    actor_id: auth.subject.id,
-    action: 'org.settings_updated',
-    target_type: 'org',
-    target_id: orgId,
-    detail: {
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'org.settings_updated',
+      target_type: 'org',
+      target_id: orgId,
+      detail: {
+        scim_enabled: scimEnabled === 1,
+        sso_enforced: ssoEnforced === 1,
+        retention_days: retentionDays,
+        response_sla_days: responseSlaDays,
+        blind_review_default: blindReviewDefault === 1,
+      },
+    });
+
+    return c.json({
+      id: orgId,
       scim_enabled: scimEnabled === 1,
       sso_enforced: ssoEnforced === 1,
       retention_days: retentionDays,
       response_sla_days: responseSlaDays,
       blind_review_default: blindReviewDefault === 1,
-    },
-  });
-
-  return c.json({
-    id: orgId,
-    scim_enabled: scimEnabled === 1,
-    sso_enforced: ssoEnforced === 1,
-    retention_days: retentionDays,
-    response_sla_days: responseSlaDays,
-    blind_review_default: blindReviewDefault === 1,
-    updated_at: now,
-  });
-});
+      updated_at: now,
+    });
+  },
+);
 
 orgRoutes.get('/v1/orgs/:orgId/audit', requirePermission('hr:audit.read'), async (c) => {
   const orgId = c.req.param('orgId');
@@ -194,6 +207,7 @@ orgRoutes.get('/v1/orgs/:orgId/audit/verify', requirePermission('hr:audit.read')
 orgRoutes.post(
   '/v1/orgs/:orgId/compliance/retention',
   requirePermission('hr:org.admin'),
+  requireStepUp(),
   async (c) => {
     const orgId = c.req.param('orgId');
     const auth = getAuth(c);
@@ -252,65 +266,76 @@ interface ServiceAccountsBinding {
 }
 
 /** Manage HR API Service Accounts via login's ServiceAccounts (SA) Service Binding */
-orgRoutes.get('/v1/orgs/:orgId/service-accounts', requirePermission('hr:org.admin'), async (c) => {
-  const orgId = c.req.param('orgId');
-  const auth = getAuth(c);
-  const sa = c.env.SA as unknown as ServiceAccountsBinding;
-  try {
-    const res = await sa.list({
-      orgId,
-      actor: { userId: auth.subject.id, aal2At: auth.aal2At },
-    });
-    if (!res.ok) return problem(c, 403, res.reason);
-    return c.json({ accounts: res.accounts, scopes: res.scopes });
-  } catch {
-    return problem(c, 503, 'auth_unavailable');
-  }
-});
+orgRoutes.get(
+  '/v1/orgs/:orgId/service-accounts',
+  requirePermission('hr:org.admin'),
+  requireStepUp(),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const sa = c.env.SA as unknown as ServiceAccountsBinding;
+    try {
+      const res = await sa.list({
+        orgId,
+        actor: { userId: auth.subject.id, aal2At: auth.aal2At },
+      });
+      if (!res.ok) return problem(c, 403, res.reason);
+      return c.json({ accounts: res.accounts, scopes: res.scopes });
+    } catch {
+      return problem(c, 503, 'auth_unavailable');
+    }
+  },
+);
 
-orgRoutes.post('/v1/orgs/:orgId/service-accounts', requirePermission('hr:org.admin'), async (c) => {
-  const orgId = c.req.param('orgId');
-  const auth = getAuth(c);
-  const body = await readJson(c);
-  if (!body) return problem(c, 400, 'invalid_json');
+orgRoutes.post(
+  '/v1/orgs/:orgId/service-accounts',
+  requirePermission('hr:org.admin'),
+  requireStepUp(),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const body = await readJson(c);
+    if (!body) return problem(c, 400, 'invalid_json');
 
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const scopes = Array.isArray(body.scopes)
-    ? body.scopes.filter((s): s is string => typeof s === 'string')
-    : [];
-  if (name.length < 2 || scopes.length === 0) return problem(c, 422, 'invalid_service_account');
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const scopes = Array.isArray(body.scopes)
+      ? body.scopes.filter((s): s is string => typeof s === 'string')
+      : [];
+    if (name.length < 2 || scopes.length === 0) return problem(c, 422, 'invalid_service_account');
 
-  const sa = c.env.SA as unknown as ServiceAccountsBinding;
-  try {
-    const res = await sa.create({
-      orgId,
-      actor: { userId: auth.subject.id, aal2At: auth.aal2At },
-      name,
-      scopes,
-      credential: { type: 'secret' },
-    });
-    if (!res.ok) return problem(c, 403, res.reason);
+    const sa = c.env.SA as unknown as ServiceAccountsBinding;
+    try {
+      const res = await sa.create({
+        orgId,
+        actor: { userId: auth.subject.id, aal2At: auth.aal2At },
+        name,
+        scopes,
+        credential: { type: 'secret' },
+      });
+      if (!res.ok) return problem(c, 403, res.reason);
 
-    await appendAudit(c.env.DB, {
-      org_id: orgId,
-      at: systemClock.now(),
-      actor_type: auth.subject.type,
-      actor_id: auth.subject.id,
-      action: 'service_account.created',
-      target_type: 'service_account',
-      target_id: res.account.id,
-      detail: { scopes_count: scopes.length },
-    });
+      await appendAudit(c.env.DB, {
+        org_id: orgId,
+        at: systemClock.now(),
+        actor_type: auth.subject.type,
+        actor_id: auth.subject.id,
+        action: 'service_account.created',
+        target_type: 'service_account',
+        target_id: res.account.id,
+        detail: { scopes_count: scopes.length },
+      });
 
-    return c.json({ account: res.account, secret: res.secret }, 201);
-  } catch {
-    return problem(c, 503, 'auth_unavailable');
-  }
-});
+      return c.json({ account: res.account, secret: res.secret }, 201);
+    } catch {
+      return problem(c, 503, 'auth_unavailable');
+    }
+  },
+);
 
 orgRoutes.delete(
   '/v1/orgs/:orgId/service-accounts/:accountId',
   requirePermission('hr:org.admin'),
+  requireStepUp(),
   async (c) => {
     const orgId = c.req.param('orgId');
     const accountId = c.req.param('accountId');
@@ -345,6 +370,7 @@ orgRoutes.delete(
 orgRoutes.post(
   '/v1/orgs/:orgId/people/:personId/compensation',
   requirePermission('hr:org.admin', { type: 'person', param: 'personId' }),
+  requireStepUp(),
   async (c) => {
     const orgId = c.req.param('orgId');
     const personId = c.req.param('personId');
@@ -453,11 +479,16 @@ export async function loadPayrollSummary(db: D1Database, orgId: string, month: s
 
 const currentMonth = () => new Date(systemClock.now() * 1000).toISOString().slice(0, 7);
 
-orgRoutes.get('/v1/orgs/:orgId/payroll/summary', requirePermission('hr:org.admin'), async (c) => {
-  const month = c.req.query('month') ?? currentMonth();
-  if (!isValidMonth(month)) return problem(c, 422, 'invalid_month');
-  return c.json(await loadPayrollSummary(c.env.DB, c.req.param('orgId'), month));
-});
+orgRoutes.get(
+  '/v1/orgs/:orgId/payroll/summary',
+  requirePermission('hr:org.admin'),
+  requireStepUp({ serviceAccounts: true }),
+  async (c) => {
+    const month = c.req.query('month') ?? currentMonth();
+    if (!isValidMonth(month)) return problem(c, 422, 'invalid_month');
+    return c.json(await loadPayrollSummary(c.env.DB, c.req.param('orgId'), month));
+  },
+);
 
 /** A cell for a spreadsheet: quoted, and never read as a formula (CSV injection). */
 function csvCell(value: string | number): string {
@@ -470,6 +501,7 @@ function csvCell(value: string | number): string {
 orgRoutes.get(
   '/v1/orgs/:orgId/payroll/summary.csv',
   requirePermission('hr:org.admin'),
+  requireStepUp({ serviceAccounts: true }),
   async (c) => {
     const month = c.req.query('month') ?? currentMonth();
     if (!isValidMonth(month)) return problem(c, 422, 'invalid_month');

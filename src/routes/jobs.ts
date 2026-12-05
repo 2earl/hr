@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
-import { requirePermission } from '../authz';
+import { requirePermission, requireStepUp } from '../authz';
 import { newId } from '../crypto';
 import {
   ASYMMETRIC_PROMPTS,
@@ -410,6 +410,10 @@ jobRoutes.post(
         employment_type: string;
       }>();
     if (!cand) return problem(c, 404, 'candidate_not_found');
+    // Hiring follows an interview or an offer, never straight from an application.
+    if (cand.stage !== 'interview' && cand.stage !== 'offer') {
+      return problem(c, 409, 'not_ready_to_hire');
+    }
 
     const body = (await readJson(c)) ?? {};
     const startDate =
@@ -493,6 +497,7 @@ jobRoutes.post(
 jobRoutes.delete(
   '/v1/orgs/:orgId/candidates/:candidateId',
   requirePermission('hr:org.admin', { type: 'candidate', param: 'candidateId' }),
+  requireStepUp(),
   async (c) => {
     const orgId = c.req.param('orgId');
     const candidateId = c.req.param('candidateId');

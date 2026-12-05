@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
@@ -20,6 +20,24 @@ import { type AppEnv, getAuth, problem, readJson } from '../http';
 export const leaveRoutes = new Hono<AppEnv>();
 
 leaveRoutes.use('/v1/orgs/:orgId/leave/*', requireAuth);
+
+/**
+ * Who may see everyone's leave (reasons and types are personal, sick leave is health data):
+ * approvers. Everyone else sees their own. Throws `AuthzUnavailable` when login can't be asked.
+ */
+async function seesAllLeave(c: Context<AppEnv>, orgId: string): Promise<boolean> {
+  return holds(c.env, getAuth(c), orgId, 'hr:leave.approve');
+}
+
+/** The person record linked to the caller in this organization, if any. */
+async function ownPersonId(c: Context<AppEnv>, orgId: string): Promise<string | null> {
+  const auth = getAuth(c);
+  if (auth.subject.type !== 'user') return null;
+  const row = await c.env.DB.prepare('SELECT id FROM people WHERE org_id = ? AND user_id = ?')
+    .bind(orgId, auth.subject.id)
+    .first<{ id: string }>();
+  return row?.id ?? null;
+}
 
 leaveRoutes.get('/v1/orgs/:orgId/leave/policies', requirePermission('hr:leave.read'), async (c) => {
   const orgId = c.req.param('orgId');
@@ -87,10 +105,22 @@ leaveRoutes.get('/v1/orgs/:orgId/leave/balances', requirePermission('hr:leave.re
   const personId = c.req.query('person_id');
   const year = Number(c.req.query('year') ?? new Date(systemClock.now() * 1000).getUTCFullYear());
 
-  const stmt = personId
+  let all: boolean;
+  try {
+    all = await seesAllLeave(c, orgId);
+  } catch {
+    return problem(c, 503, 'auth_unavailable');
+  }
+  const own = all ? null : await ownPersonId(c, orgId);
+  if (!all && (!own || (personId && personId !== own))) {
+    if (personId) return problem(c, 403, 'not_your_leave');
+    return c.json({ balances: [] });
+  }
+  const who = all ? personId : own;
+  const stmt = who
     ? c.env.DB.prepare(
         'SELECT * FROM leave_balances WHERE org_id = ? AND person_id = ? AND year = ?',
-      ).bind(orgId, personId, year)
+      ).bind(orgId, who, year)
     : c.env.DB.prepare('SELECT * FROM leave_balances WHERE org_id = ? AND year = ?').bind(
         orgId,
         year,
@@ -115,10 +145,26 @@ leaveRoutes.get('/v1/orgs/:orgId/leave/balances', requirePermission('hr:leave.re
 
 leaveRoutes.get('/v1/orgs/:orgId/leave/requests', requirePermission('hr:leave.read'), async (c) => {
   const orgId = c.req.param('orgId');
+  let all: boolean;
+  try {
+    all = await seesAllLeave(c, orgId);
+  } catch {
+    return problem(c, 503, 'auth_unavailable');
+  }
+  if (all) {
+    const rows = await c.env.DB.prepare(
+      'SELECT * FROM leave_requests WHERE org_id = ? ORDER BY created_at DESC LIMIT 500',
+    )
+      .bind(orgId)
+      .all();
+    return c.json({ requests: rows.results });
+  }
+  const own = await ownPersonId(c, orgId);
+  if (!own) return c.json({ requests: [] });
   const rows = await c.env.DB.prepare(
-    'SELECT * FROM leave_requests WHERE org_id = ? ORDER BY created_at DESC',
+    'SELECT * FROM leave_requests WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
   )
-    .bind(orgId)
+    .bind(orgId, own)
     .all();
   return c.json({ requests: rows.results });
 });
@@ -157,6 +203,12 @@ leaveRoutes.post(
       .bind(d.person_id, orgId)
       .first<{ user_id: string | null }>();
     if (!target) return problem(c, 404, 'person_not_found');
+    const policy = await c.env.DB.prepare(
+      'SELECT id FROM leave_policies WHERE id = ? AND org_id = ?',
+    )
+      .bind(d.policy_id, orgId)
+      .first<{ id: string }>();
+    if (!policy) return problem(c, 404, 'policy_not_found');
     const forSelf = auth.subject.type === 'user' && target.user_id === auth.subject.id;
     if (!forSelf) {
       try {
@@ -241,12 +293,27 @@ leaveRoutes.post(
       }>();
     if (!reqRow) return problem(c, 404, 'leave_request_not_found');
     if (reqRow.status !== 'pending') return problem(c, 409, 'leave_request_already_decided');
-    // No one decides their own leave.
-    const own = await c.env.DB.prepare('SELECT user_id FROM people WHERE id = ? AND org_id = ?')
+    // No one decides their own leave. A person's leave is decided by their manager or by a people
+    // steward (`hr:people.write`), not by every holder of `hr:leave.approve`.
+    const own = await c.env.DB.prepare(
+      `SELECT p.user_id, m.user_id AS manager_user_id
+       FROM people p LEFT JOIN people m ON m.id = p.manager_id AND m.org_id = p.org_id
+       WHERE p.id = ? AND p.org_id = ?`,
+    )
       .bind(reqRow.person_id, orgId)
-      .first<{ user_id: string | null }>();
+      .first<{ user_id: string | null; manager_user_id: string | null }>();
     if (auth.subject.type === 'user' && own?.user_id === auth.subject.id) {
       return problem(c, 403, 'own_leave');
+    }
+    const isManager = auth.subject.type === 'user' && own?.manager_user_id === auth.subject.id;
+    if (!isManager) {
+      try {
+        if (!(await holds(c.env, auth, orgId, 'hr:people.write'))) {
+          return problem(c, 403, 'not_their_manager');
+        }
+      } catch {
+        return problem(c, 503, 'auth_unavailable');
+      }
     }
 
     const now = systemClock.now();
@@ -310,11 +377,24 @@ leaveRoutes.post(
       return problem(c, 422, 'invalid_entitled_days');
     }
 
+    // Both must be this organization's: the balance key (person, policy, year) has no org_id,
+    // so a foreign ID would otherwise overwrite another organization's balance.
+    const [person, policy] = await c.env.DB.batch([
+      c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?').bind(personId, orgId),
+      c.env.DB.prepare('SELECT id FROM leave_policies WHERE id = ? AND org_id = ?').bind(
+        policyId,
+        orgId,
+      ),
+    ]);
+    if (!person?.results.length) return problem(c, 404, 'person_not_found');
+    if (!policy?.results.length) return problem(c, 404, 'policy_not_found');
+
     const id = newId('lb');
     await c.env.DB.prepare(
       `INSERT INTO leave_balances (id, org_id, person_id, policy_id, year, entitled_days, used_days)
        VALUES (?, ?, ?, ?, ?, ?, 0)
-       ON CONFLICT(person_id, policy_id, year) DO UPDATE SET entitled_days = excluded.entitled_days`,
+       ON CONFLICT(person_id, policy_id, year) DO UPDATE SET entitled_days = excluded.entitled_days
+       WHERE leave_balances.org_id = excluded.org_id`,
     )
       .bind(id, orgId, personId, policyId, year, entitledDays)
       .run();

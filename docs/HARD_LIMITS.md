@@ -12,6 +12,7 @@ These limits are **inviolable**. No commercial pressure, customer request, or co
    - Hiring rejections, promotions, disciplinary actions, and terminations must **always** be decided by an accountable human with structured reasoning. Never auto-reject or auto-rank candidates with opaque AI/ML scores.
 3. **Respectful & Timely Communication (_Al-Adab_):**
    - Candidates are never treated as disposable leads. Every application flow must support clear status visibility and dignified closure (no indefinite ghosting).
+   - What is written to a candidate must reach them: each application has a private status page (`/careers/status/<secret>`) where they read every reply, withdraw, or erase their data.
 4. **Private & Constructive Feedback (_Naseehah_ & _Sitr_):**
    - Interview feedback and _Firasah_ discernment tags are strictly confidential to authorized _shura_ reviewers, never exposed to candidates or used for public shaming.
    - A person's trust ledger (covenants, check-ins, _Naseehah_ reviews) is seen only by the person, their manager (covenants and check-ins) or the review's author, and people stewards (`hr:people.write`). Reading the directory (`hr:people.read`) never opens it. Only the person acknowledges, reflects, or answers a check-in as the person (`src/domain/trust-ledger.ts`).
@@ -45,7 +46,10 @@ These limits are **inviolable**. No commercial pressure, customer request, or co
    - Every tenant-scoped SQL query must include `WHERE org_id = ?` and verify the caller's `orgId` matches `:orgId`.
 3. **Pure Portable Domain (`src/domain/**`):**
    - Zero Cloudflare, Hono, network, clock, or randomness globals in `src/domain/**`.
-4. **Worker CPU Budget:**
+4. **Sessions & strong sign-in:**
+   - Session secrets live only in the cookie; the database keeps their SHA-256. Pay, full exports, erasure, organization settings and API credentials need a second factor (AAL2) within 12 hours.
+   - Nothing is loaded from third-party origins (fonts included); no visitor's address leaves hr.2earl.com.
+5. **Worker CPU Budget:**
    - Every HTTP request must execute in `< 10 ms` CPU time.
-5. **Bilingual Integrity:**
+6. **Bilingual Integrity:**
    - Turkish (`tr`) is the default language; English (`en`) is secondary.

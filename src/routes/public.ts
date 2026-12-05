@@ -3,17 +3,19 @@ import { cors } from 'hono/cors';
 import { systemClock } from '../adapters/system';
 import { appendAudit } from '../audit';
 import { escHtml, renderPage } from '../brand';
-import { newId } from '../crypto';
+import { b64u, newId, sha256Hex } from '../crypto';
 import { HR_SERVICE_MANIFEST } from '../domain/authz-manifest';
 import { validateCandidateApplication } from '../domain/recruiting';
 import { computeSlaDueAt } from '../domain/stewardship';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, problem, readJson } from '../http';
 import { withinLimit } from '../rate-limit';
-import { t } from '../i18n';
+import { statusText, t } from '../i18n';
 import { resolveLang } from '../lang';
 
 export const publicRoutes = new Hono<AppEnv>();
+
+const statusKey = (secret: string) => sha256Hex(`hr-candidate-status:${secret}`);
 
 publicRoutes.use('/v1/public/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'OPTIONS'] }));
 
@@ -123,14 +125,17 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
   const now = systemClock.now();
   const id = newId('cand');
   const d = parsed.data;
+  // The candidate's private status page: only the secret's hash is kept.
+  const statusSecret = b64u.enc(crypto.getRandomValues(new Uint8Array(32)));
+  const statusHash = await statusKey(statusSecret);
   const initialStage = d.meet_first_note.length > 0 ? 'meet_first' : 'applied';
   const slaDueAt = computeSlaDueAt(now, org.response_sla_days);
 
   await c.env.DB.prepare(
     `INSERT INTO candidates
        (id, org_id, job_id, full_name, email, phone, linkedin_url, portfolio_url,
-        meet_first_note, stage, source, consent_at, sla_due_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'careers', ?, ?, ?, ?)`,
+        meet_first_note, stage, source, consent_at, sla_due_at, status_token_hash, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'careers', ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -145,6 +150,7 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
       initialStage,
       now,
       slaDueAt,
+      statusHash,
       now,
       now,
     )
@@ -162,7 +168,14 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
   });
 
   return c.json(
-    { id, job_id: job.id, stage: initialStage, sla_due_at: slaDueAt, created_at: now },
+    {
+      id,
+      job_id: job.id,
+      stage: initialStage,
+      sla_due_at: slaDueAt,
+      created_at: now,
+      status_url: `${c.env.ORIGIN}/careers/status/${statusSecret}`,
+    },
     201,
   );
 });
@@ -188,7 +201,8 @@ publicRoutes.get('/careers/:orgKey', async (c) => {
   const applyForm = (j: PublicJobRow) => `<details>
       <summary>${escHtml(dict.applyNow)}</summary>
       <form data-api="/v1/public/orgs/${escHtml(org.slug)}/jobs/${escHtml(j.id)}/apply"
-            data-success="${escHtml(dict.applicationReceived)}" data-error="${escHtml(dict.applyFailed)}">
+            data-success="${escHtml(dict.applicationReceived)}" data-error="${escHtml(dict.applyFailed)}"
+            data-status-label="${escHtml(statusText(lang).linkLabel)}">
         <div class="row">
           <label class="field"><span>${escHtml(dict.fullName)}</span>
             <input type="text" name="full_name" required minlength="2" maxlength="120" autocomplete="name" /></label>
@@ -243,4 +257,120 @@ publicRoutes.get('/careers/:orgKey', async (c) => {
     { forms: true, description: `${org.name} — ${dict.careersTitle}` },
   );
   return c.html(html);
+});
+
+interface StatusRow {
+  id: string;
+  org_id: string;
+  stage: string;
+  closure_reason: string | null;
+  sla_due_at: number | null;
+  job_title: string;
+  org_name: string;
+}
+
+async function findByStatusLink(db: D1Database, secret: string): Promise<StatusRow | null> {
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(secret)) return null;
+  return db
+    .prepare(
+      `SELECT c.id, c.org_id, c.stage, c.closure_reason, c.sla_due_at, j.title AS job_title, o.name AS org_name
+       FROM candidates c
+       JOIN jobs j ON j.id = c.job_id AND j.org_id = c.org_id
+       JOIN orgs o ON o.id = c.org_id
+       WHERE c.status_token_hash = ?`,
+    )
+    .bind(await statusKey(secret))
+    .first<StatusRow>();
+}
+
+/** The candidate's private page: where their application stands and what was written to them. */
+publicRoutes.get('/careers/status/:secret', async (c) => {
+  const lang = await resolveLang(c, null);
+  const st = statusText(lang);
+  c.header('cache-control', 'no-store');
+  c.header('referrer-policy', 'no-referrer');
+  c.header('x-robots-tag', 'noindex, nofollow');
+  const row = await findByStatusLink(c.env.DB, c.req.param('secret'));
+  if (!row) {
+    return c.html(
+      renderPage(lang, st.title, `<section class="card"><p>${escHtml(st.notFound)}</p></section>`),
+      404,
+    );
+  }
+  const messages = await c.env.DB.prepare(
+    'SELECT subject, body, sent_at FROM candidate_messages WHERE org_id = ? AND candidate_id = ? ORDER BY sent_at DESC LIMIT 50',
+  )
+    .bind(row.org_id, row.id)
+    .all<{ subject: string; body: string; sent_at: number }>();
+  const date = (s: number) => new Date(s * 1000).toISOString().slice(0, 10);
+  const withdrawn = row.closure_reason === 'withdrawn';
+  const open = row.stage !== 'archived' && row.stage !== 'hired';
+  const api = `/careers/status/${encodeURIComponent(c.req.param('secret'))}`;
+  const action = (path: string, label: string, confirm: string, done: string, quiet: boolean) =>
+    `<form data-api="${api}/${path}" data-confirm="${escHtml(confirm)}" data-success="${escHtml(done)}" data-error="${escHtml(st.failed)}" style="display:inline-block;margin-right:0.5rem">
+      <button class="${quiet ? 'btn-quiet' : 'btn'}" type="submit">${escHtml(label)}</button><p role="status" aria-live="polite"></p></form>`;
+  const body = `<header style="margin-bottom:1.5rem">
+      <h1>${escHtml(st.title)}</h1>
+      <p class="muted">${escHtml(row.org_name)} · ${escHtml(row.job_title)}</p>
+    </header>
+    <section class="card">
+      <p><span class="badge">${escHtml(withdrawn ? st.withdrawnNote : (st.stages[row.stage] ?? row.stage))}</span></p>
+      <p class="muted">${escHtml(st.keepLink)}</p>
+    </section>
+    <section class="block"><h2>${escHtml(st.messages)}</h2>${
+      messages.results.length
+        ? messages.results
+            .map(
+              (m) =>
+                `<article class="card"><p class="muted">${date(m.sent_at)}</p><h3>${escHtml(m.subject)}</h3><p style="white-space:pre-line">${escHtml(m.body)}</p></article>`,
+            )
+            .join('')
+        : `<p class="muted">${escHtml(row.sla_due_at ? st.noMessages(date(row.sla_due_at)) : '')}</p>`
+    }</section>
+    <section class="block">${open ? action('withdraw', st.withdraw, st.withdrawConfirm, st.withdrawn, true) : ''}${action('erase', st.erase, st.eraseConfirm, st.erased, false)}</section>`;
+  return c.html(renderPage(lang, st.title, body, { forms: true }));
+});
+
+/** The candidate withdraws: closed with the reason "withdrawn", no further steps. */
+publicRoutes.post('/careers/status/:secret/withdraw', async (c) => {
+  const row = await findByStatusLink(c.env.DB, c.req.param('secret'));
+  if (!row) return problem(c, 404, 'application_not_found');
+  if (row.stage === 'archived' || row.stage === 'hired')
+    return problem(c, 409, 'already_concluded');
+  const now = systemClock.now();
+  await c.env.DB.prepare(
+    "UPDATE candidates SET stage = 'archived', closure_reason = 'withdrawn', sla_due_at = NULL, updated_at = ? WHERE id = ? AND org_id = ?",
+  )
+    .bind(now, row.id, row.org_id)
+    .run();
+  await appendAudit(c.env.DB, {
+    org_id: row.org_id,
+    at: now,
+    actor_type: 'public',
+    actor_id: 'candidate',
+    action: 'candidate.withdrew',
+    target_type: 'candidate',
+    target_id: row.id,
+  });
+  return c.json({ ok: true });
+});
+
+/** The candidate erases their application (KVKK md. 11, GDPR Art. 17): reviews and notes too. */
+publicRoutes.post('/careers/status/:secret/erase', async (c) => {
+  const row = await findByStatusLink(c.env.DB, c.req.param('secret'));
+  if (!row) return problem(c, 404, 'application_not_found');
+  const now = systemClock.now();
+  await c.env.DB.prepare('DELETE FROM candidates WHERE id = ? AND org_id = ?')
+    .bind(row.id, row.org_id)
+    .run();
+  await appendAudit(c.env.DB, {
+    org_id: row.org_id,
+    at: now,
+    actor_type: 'public',
+    actor_id: 'candidate',
+    action: 'candidate.erased_by_candidate',
+    target_type: 'candidate',
+    target_id: row.id,
+  });
+  return c.json({ ok: true });
 });

@@ -1,5 +1,6 @@
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { consoleCookie } from './helpers';
 import { DEFAULT_TR_HIJRI_HOLIDAYS } from '../src/domain/holidays';
 import { dueCheckins } from '../src/domain/trust-ledger';
 
@@ -21,14 +22,7 @@ const page = (cookie: string, query: string) =>
   exports.default.fetch(`https://hr.2earl.com/app${query}`, { headers: { cookie } });
 
 async function session(userId: string): Promise<string> {
-  const id = `ses_${userId}`;
-  await env.DB.prepare(
-    `INSERT OR REPLACE INTO console_sessions (id, user_id, area, org_id, aal2_at, csrf_token, created_at, last_seen_at, expires_at)
-     VALUES (?, ?, 'tenant', ?, NULL, 'csrf_ok', 0, 0, 4102444800)`,
-  )
-    .bind(id, userId, ORG)
-    .run();
-  return `__Host-hr_session=${id}`;
+  return consoleCookie(userId, ORG);
 }
 
 async function person(body: Record<string, unknown>) {
