@@ -73,3 +73,7 @@ A review on 2026-12-05 found that the Phase 2–3 features worked but were reach
   - Money stored and computed in integer minor units (migration 0009); `monthly_amount_minor` accepted alongside `monthly_amount` (at most two decimals).
   - Leave crossing a month boundary counts only its working days inside the month (weekends and organization holidays excluded), never more than approved; real month lengths.
   - Open questions for the owner: unpaid leave is deducted per working day at a thirtieth of the month (calendar basis), and joiners and mid-month raises are paid the whole month.
+- **WP-15: Console Authorization, Turkish-First Console & "My Record"** (`done`, depends on: `WP-13`)
+  - `/app` asked login nothing: any signed-in member saw every tab, the audit log included. Each tab now needs its permission (`hr:jobs.read`, `hr:people.read`, `hr:leave.read`, `hr:audit.read`), membership is checked, and login being unreachable shows nothing (503).
+  - All console text goes through `src/i18n.ts` (Turkish default, English with `?lang=en`); status codes are shown as words.
+  - "Kaydım / My record": the person's covenants, check-ins, Naseehah reviews and leave entitlements, with forms to accept, answer and reflect (posted to `/v1/orgs/:orgId/me/*` by `/app/console.js` with the session's CSRF token), and a download of all their data.
