@@ -38,9 +38,11 @@
 | WP-41 | Public Answer Track Record                               | `done` | Opt-in, ≥5 settled applications (migration 0017).                      |
 | WP-42 | Structured, Independent Interviews                       | `done` | Criteria, named interviewers, hidden reviews (migration 0018).         |
 | WP-43 | Written Offers                                           | `done` | Candidate accepts on a private link; hiring in one step (0019).        |
+| WP-44 | Verified Setup, Any Name                                 | `done` | `/app/new`, code by email, "<name> · HR" in login (migration 0020).    |
 
 ## Notes for the next session
 
+- **2026-12-05, WP-44:** setup was failing for "2earl HR team" because it is a login _team_ (`kind` ≠ `customer`), which login never enrols (`org_not_customer`). Setup now goes through `/app/new` → `POST /v1/onboarding/start` → `/app/new/verify` → `POST /v1/onboarding/:id/verify` (`src/routes/onboarding.ts`, `src/domain/onboarding.ts`, `src/org-setup.ts`). `POST /v1/orgs` stays for API integrations. Tests: `test/onboarding.test.ts`.
 - **2026-12-05, visual review:** pages rendered with realistic data and screenshotted at desktop and phone widths. Fixed: Turkish letters dropped from job slugs ("kidemli-muhasebeci", not "k-demli-…"); the rail colour stopping mid-page; finished getting-started steps folding into one line; duplicate AI headings inside panels; the interviewer list's misleading tick; ISO dates on reviews and people; criteria spread showing only what was rated; direct hiring folded behind offers for admins; Kaydım led by leave (entitlements from the leave types before a balance exists, the request form open) with one note for an empty trust ledger; owed interview reviews on Today; job descriptions and offer promises rendered as paragraphs and lists; Settings listing only upcoming holidays.
 - **2026-12-05, WP-43:** offers in `src/routes/offers.ts` (`/offers/:secret` page, `/v1/public/offers/:secret/accept|decline`), rules in `src/domain/offers.ts`, hiring shared in `src/hiring.ts` (also used by `/hire`). Tests: `test/offers.test.ts`.
 - **2026-12-05, WP-42:** `jobs.criteria_json`, `candidate_feedback.ratings_json`, `candidate_interviewers`; rules in `src/domain/scorecard.ts`. Named interviewers may write reviews with only `hr:candidates.read`. Tests: `test/interview-loop.test.ts`.

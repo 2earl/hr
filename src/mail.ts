@@ -14,6 +14,8 @@ export interface Mail {
   paragraphs: string[];
   action?: { label: string; url: string };
   footer: string;
+  /** The organization's verified HR contact: where the reader's reply goes. */
+  replyTo?: string | null;
 }
 
 const FROM = 'noreply@2earl.com';
@@ -47,6 +49,7 @@ export async function sendMail(env: Env, mail: Mail): Promise<boolean> {
     subject: mail.subject.replace(/[\r\n]+/g, ' ').slice(0, 200),
     text: text(mail),
     html: html(mail),
+    ...(mail.replyTo && mail.replyTo.includes('@') ? { replyTo: mail.replyTo } : {}),
   };
   try {
     if (env.MAIL_RELAY) {

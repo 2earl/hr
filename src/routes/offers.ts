@@ -37,13 +37,19 @@ offerRoutes.post(
     const candidateId = c.req.param('candidateId');
     const auth = getAuth(c);
     const cand = await c.env.DB.prepare(
-      `SELECT c.email, c.stage, j.title AS job_title, o.name AS org_name
+      `SELECT c.email, c.stage, j.title AS job_title, o.name AS org_name, o.contact_email
        FROM candidates c JOIN jobs j ON j.id = c.job_id AND j.org_id = c.org_id
        JOIN orgs o ON o.id = c.org_id
        WHERE c.id = ? AND c.org_id = ?`,
     )
       .bind(candidateId, orgId)
-      .first<{ email: string; stage: string; job_title: string; org_name: string }>();
+      .first<{
+        email: string;
+        stage: string;
+        job_title: string;
+        org_name: string;
+        contact_email: string | null;
+      }>();
     if (!cand) return problem(c, 404, 'candidate_not_found');
     if (cand.stage !== 'interview' && cand.stage !== 'offer') {
       return problem(c, 409, 'not_ready_for_offer');
@@ -108,7 +114,10 @@ offerRoutes.post(
       subject: ot.mailSubject(cand.org_name, cand.job_title),
       paragraphs: ot.mailBody(cand.job_title, dateText(lang, d.expires_on)),
       action: { label: ot.mailOpen, url },
-      footer: mailText(lang).footer(cand.org_name),
+      footer: cand.contact_email
+        ? mailText(lang).footerReply(cand.org_name)
+        : mailText(lang).footer(cand.org_name),
+      replyTo: cand.contact_email,
     });
     return c.json({ id, status: 'sent', expires_on: d.expires_on, emailed }, 201);
   },

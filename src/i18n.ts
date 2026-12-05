@@ -1956,6 +1956,15 @@ const UI_TR: UiMessages = {
     too_many_criteria: ['En fazla 8 ölçüt yazın.', 'criteria'],
     invalid_ratings: ['Ölçüt puanları 1 ile 4 arasında olmalı.'],
     invalid_interviewer: ['Görüşmeciyi ekipten seçin.', 'person_id'],
+    name_looks_like_address: ['Kurum adı bir web adresi gibi olamaz.', 'name'],
+    slug_taken: ['Bu kariyer adresi alınmış; başka bir adres seçin.', 'slug'],
+    code_wrong: ['Kod yanlış. Tekrar deneyin.', 'code'],
+    code_expired: ['Kodun süresi doldu ya da deneme hakkı bitti. Yeni kod isteyin.', 'code'],
+    too_many_setups: ['Bugün çok fazla kurulum denendi. Yarın tekrar deneyin.'],
+    too_many_sends: ['Çok fazla kod istendi. Bilgileri değiştirip yeniden başlayın.'],
+    not_org_admin: ['Bu kurumda İK’yı yalnızca sahibi ya da yöneticisi kurabilir.'],
+    org_not_customer: ['Bu bir 2earl ekip grubu; İK için yeni bir kurum oluşturun.'],
+    login_refused: ['2earl Login kurumu oluşturamadı. Biraz sonra tekrar deneyin.'],
     offer_start_in_past: ['Başlama tarihi bugünden önce olamaz.', 'start_date'],
     invalid_expiry: ['Yanıt süresi 3 ile 30 gün arasında olmalı.', 'expires_in_days'],
     invalid_promises: ['Sözler en fazla 3000 karakter olabilir.', 'promises'],
@@ -1995,8 +2004,6 @@ const UI_TR: UiMessages = {
     invalid_manager: ['Yönetici bu kurumdan biri olmalı ve kişinin kendisi olamaz.', 'manager_id'],
     person_already_exists: ['Bu e-posta adresiyle bir kişi zaten var.', 'email'],
     org_already_exists: ['Bu kurum ya da kariyer sayfası adresi zaten kullanılıyor.', 'slug'],
-    not_org_admin: ['İK’yı yalnızca kurumun sahibi ya da yöneticisi kurabilir.'],
-    org_not_customer: ['Bu kurum için İK açılamıyor.'],
     hr_suspended: ['Bu kurumda İK askıya alınmış.'],
     step_up_required: ['Bunun için iki adımlı doğrulamayla yeniden giriş yapın.'],
     forbidden: ['Bunu yapma yetkiniz yok.'],
@@ -2047,6 +2054,15 @@ const UI_EN: UiMessages = {
     too_many_criteria: ['Write at most 8 criteria.', 'criteria'],
     invalid_ratings: ['Criterion ratings are from 1 to 4.'],
     invalid_interviewer: ['Choose the interviewer from the team.', 'person_id'],
+    name_looks_like_address: ['The name can’t look like a web address.', 'name'],
+    slug_taken: ['This careers address is taken; choose another.', 'slug'],
+    code_wrong: ['The code is wrong. Try again.', 'code'],
+    code_expired: ['The code expired or too many tries were made. Ask for a new one.', 'code'],
+    too_many_setups: ['Too many setups were tried today. Try again tomorrow.'],
+    too_many_sends: ['Too many codes were asked for. Change the details and start again.'],
+    not_org_admin: ['Only the organization’s owner or an admin can set HR up for it.'],
+    org_not_customer: ['This is a 2earl team; create a new organization for HR.'],
+    login_refused: ['2earl Login couldn’t create the organization. Please try again shortly.'],
     offer_start_in_past: ['The start date can’t be in the past.', 'start_date'],
     invalid_expiry: ['The time to answer is 3 to 30 days.', 'expires_in_days'],
     invalid_promises: ['Promises can be at most 3000 characters.', 'promises'],
@@ -2087,8 +2103,6 @@ const UI_EN: UiMessages = {
     invalid_manager: ['The manager must be someone else in this organization.', 'manager_id'],
     person_already_exists: ['Someone with this email already exists.', 'email'],
     org_already_exists: ['This organization or careers address is already in use.', 'slug'],
-    not_org_admin: ['Only the organization’s owner or admin can set HR up.'],
-    org_not_customer: ['HR can’t be set up for this organization.'],
     hr_suspended: ['HR is suspended for this organization.'],
     step_up_required: ['Sign in again with a second factor for this.'],
     forbidden: ['You’re not allowed to do this.'],
@@ -2152,6 +2166,8 @@ export function importSummary(
 /** Email from hr.2earl.com: to candidates (receipt, replies) and to people (leave). */
 export interface MailText {
   footer: (org: string) => string;
+  /** When replies reach the organization's verified HR contact. */
+  footerReply: (org: string) => string;
   appliedSubject: (org: string, job: string) => string;
   appliedBody: (job: string, answerBy: string) => string[];
   statusLink: string;
@@ -2181,6 +2197,8 @@ const MILESTONE_EN: Record<string, string> = {
 };
 
 const MAIL_TR: MailText = {
+  footerReply: (org) =>
+    `Bu e-posta ${org} adına 2earl HR (hr.2earl.com) tarafından gönderildi. Yanıtınız doğrudan ${org} ekibine ulaşır.`,
   footer: (org) =>
     `Bu e-posta ${org} adına 2earl HR (hr.2earl.com) tarafından gönderildi. Bu adrese gelen yanıtlar okunmaz.`,
   appliedSubject: (org, job) => `${org}: “${job}” başvurunuz alındı`,
@@ -2231,6 +2249,8 @@ const MAIL_TR: MailText = {
 };
 
 const MAIL_EN: MailText = {
+  footerReply: (org) =>
+    `Sent on behalf of ${org} by 2earl HR (hr.2earl.com). Your reply reaches the ${org} team directly.`,
   footer: (org) =>
     `Sent on behalf of ${org} by 2earl HR (hr.2earl.com). Replies to this address are not read.`,
   appliedSubject: (org, job) => `${org}: your application for “${job}” is in`,
@@ -2609,4 +2629,110 @@ const OFFER_EN: OfferText = {
 
 export function offerText(lang: Lang): OfferText {
   return lang === 'en' ? OFFER_EN : OFFER_TR;
+}
+
+/** Setting HR up with a verified email (WP-44). */
+export interface OnboardingText {
+  newTitle: string;
+  newLede: string;
+  newWill: string[];
+  name: string;
+  nameHint: string;
+  slug: string;
+  slugHint: string;
+  email: string;
+  emailHint: string;
+  sendCode: string;
+  verifyTitle: string;
+  verifyLede: (masked: string) => string;
+  code: string;
+  verify: string;
+  resend: string;
+  resent: string;
+  changeDetails: string;
+  existingLede: (name: string) => string;
+  teamNote: string;
+  createNew: string;
+  createNewLede: string;
+  mailSubject: string;
+  mailBody: (code: string, name: string) => string[];
+  done: string;
+}
+
+const ONBOARDING_TR: OnboardingText = {
+  newTitle: 'Yeni bir kurum için İK kurun',
+  newLede:
+    'Kurumunuza istediğiniz adı verin. 2earl Login’de bu adın sonuna “· HR” eklenmiş bir kurum açılır; siz sahibi olursunuz. Aynı adlı başka kurumlar sorun olmaz.',
+  newWill: [
+    'E-posta adresinize gelen kodla adresinizi doğrularsınız.',
+    'Bayram ve resmî tatil takvimi ile 14 günlük yıllık izin türü hazır gelir.',
+    'Kariyer sayfanız seçtiğiniz adreste açılır; ilan yayımlayana kadar boş görünür.',
+  ],
+  name: 'Kurumun adı',
+  nameHint: 'Örnek: Bereket Yazılım. En fazla 55 karakter; web adresi olamaz.',
+  slug: 'Kariyer sayfası adresi',
+  slugHint: 'Küçük harf, rakam ve tire. hr.2earl.com/careers/… olarak görünür.',
+  email: 'İK iletişim e-postası',
+  emailHint:
+    'Doğrulama kodu buraya gelir. Adaylar e-postalarımızı yanıtladığında yanıt bu adrese ulaşır.',
+  sendCode: 'Doğrulama kodu gönder',
+  verifyTitle: 'E-postanızı doğrulayın',
+  verifyLede: (masked) => `${masked} adresine 6 haneli bir kod gönderdik. Kod 15 dakika geçerli.`,
+  code: 'Doğrulama kodu',
+  verify: 'Doğrula ve İK’yı kur',
+  resend: 'Kodu yeniden gönder',
+  resent: 'Yeni kod gönderildi.',
+  changeDetails: 'Bilgileri değiştir',
+  existingLede: (name) =>
+    `“${name}” için İK’yı kuruyorsunuz. Önce İK iletişim e-postanızı doğrulayın.`,
+  teamNote: '2earl ekip grubu; İK yalnızca kurumlar için kurulur.',
+  createNew: 'Yeni kurum oluştur',
+  createNewLede: 'İK’yı yeni bir kurum için, istediğiniz adla kurun.',
+  mailSubject: '2earl İK doğrulama kodunuz',
+  mailBody: (code, name) => [
+    `“${name}” için 2earl İK’yı kurmak üzere doğrulama kodunuz: ${code}`,
+    'Kod 15 dakika geçerlidir. Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hiçbir şey kurulmaz.',
+  ],
+  done: 'İK kuruldu. Hoş geldiniz.',
+};
+
+const ONBOARDING_EN: OnboardingText = {
+  newTitle: 'Set HR up for a new organization',
+  newLede:
+    'Give your organization any name. An organization with “· HR” after the name is made in 2earl Login, with you as its owner. Other organizations with the same name are no problem.',
+  newWill: [
+    'You confirm your email address with a code sent to it.',
+    'The holiday calendar and a 14-day annual leave type come ready.',
+    'Your careers page opens at the address you choose; it stays empty until you publish.',
+  ],
+  name: 'Organization name',
+  nameHint: 'For example: Bereket Software. Up to 55 characters; not a web address.',
+  slug: 'Careers page address',
+  slugHint: 'Lowercase letters, digits and dashes. Shown as hr.2earl.com/careers/….',
+  email: 'HR contact email',
+  emailHint:
+    'The code is sent here. When candidates reply to our emails, their replies reach this address.',
+  sendCode: 'Send the code',
+  verifyTitle: 'Confirm your email',
+  verifyLede: (masked) => `We sent a 6-digit code to ${masked}. It is valid for 15 minutes.`,
+  code: 'Code',
+  verify: 'Confirm and set HR up',
+  resend: 'Send a new code',
+  resent: 'A new code was sent.',
+  changeDetails: 'Change the details',
+  existingLede: (name) =>
+    `You are setting HR up for “${name}”. First confirm the HR contact email.`,
+  teamNote: 'A 2earl team; HR is set up for organizations only.',
+  createNew: 'Create a new organization',
+  createNewLede: 'Set HR up for a new organization, with any name.',
+  mailSubject: 'Your 2earl HR code',
+  mailBody: (code, name) => [
+    `Your code to set 2earl HR up for “${name}”: ${code}`,
+    'It is valid for 15 minutes. If you didn’t ask for this, ignore this email; nothing is set up.',
+  ],
+  done: 'HR is set up. Welcome.',
+};
+
+export function onboardingText(lang: Lang): OnboardingText {
+  return lang === 'en' ? ONBOARDING_EN : ONBOARDING_TR;
 }

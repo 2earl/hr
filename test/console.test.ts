@@ -219,11 +219,11 @@ describe('/app without an organization in the sign-in', () => {
     expect(await orgOf('usr_many')).toBe('org_other');
   });
 
-  it('tells someone in none where to make one, and fails closed when login is down', async () => {
+  it('sends someone in none to make one here, and fails closed when login is down', async () => {
     const cookie = await bare('usr_none');
     const page = await (await open(cookie)).text();
-    expect(page).toContain('Henüz bir kurumun üyesi değilsiniz');
-    expect(page).toContain('https://login.2earl.com/account/orgs');
+    expect(page).toContain('Yeni bir kurum için İK kurun');
+    expect(page).toContain('data-api="/v1/onboarding/start"');
     await login.testSetDown(true);
     expect((await open(cookie)).status).toBe(503);
   });

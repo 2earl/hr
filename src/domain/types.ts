@@ -34,6 +34,8 @@ export interface OrgRecord {
   blind_review_default: number;
   /** Show candidates the answer track record on the careers pages (WP-41). */
   publish_promises?: number;
+  /** The verified HR contact (WP-44): reply-to on email to candidates. */
+  contact_email?: string | null;
   created_at: number;
   updated_at: number;
 }

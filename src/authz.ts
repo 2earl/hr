@@ -132,6 +132,11 @@ interface OrgsBinding {
 }
 
 interface ProvisionBinding {
+  createSelfService(q: {
+    ownerId: string;
+    name: string;
+    service: string;
+  }): Promise<{ ok: true; orgId: string } | { ok: false; reason: string }>;
   enrolSelfService(q: {
     userId: string;
     orgId: string;
@@ -195,6 +200,25 @@ export async function enrolOrgInLogin(env: Env, orgId: string, by: string): Prom
   } catch {
     // login refuses an organization that can't be HR's customer by throwing.
     return 'not_customer';
+  }
+}
+
+/**
+ * A new organization in login, made for HR by the signed-in person, who becomes its owner; HR
+ * is turned on for it there (`OrganizationProvisioning.createSelfService`, HR is self-service).
+ * Throws `AuthzUnavailable` when login can't be asked.
+ */
+export async function createOrgInLogin(
+  env: Env,
+  ownerId: string,
+  name: string,
+): Promise<{ ok: true; orgId: string } | { ok: false; reason: string }> {
+  const provision = (env as unknown as { PROVISION?: ProvisionBinding }).PROVISION;
+  if (!provision) throw new AuthzUnavailable();
+  try {
+    return await provision.createSelfService({ ownerId, name, service: 'hr' });
+  } catch {
+    throw new AuthzUnavailable();
   }
 }
 

@@ -147,10 +147,17 @@ export const FORMS_JS = `'use strict';
     }
     if (res && res.ok) {
       let done = form.dataset.done || ui.saved;
-      if (!form.dataset.success) {
-        try { const data = await res.clone().json(); if (data && typeof data.message === 'string') done = data.message; } catch (_) {}
-      }
-      if (form.dataset.redirect) {
+      let next = '';
+      try {
+        const data = await res.clone().json();
+        if (data && typeof data.message === 'string' && !form.dataset.success) done = data.message;
+        // The server may name the next page (a same-site path), as setup does.
+        if (data && typeof data.next === 'string' && /^[/](?![/])/.test(data.next)) next = data.next;
+      } catch (_) {}
+      if (next) {
+        try { sessionStorage.setItem('hr-flash', done); } catch (_) {}
+        location.assign(next);
+      } else if (form.dataset.redirect) {
         try { sessionStorage.setItem('hr-flash', done); } catch (_) {}
         location.assign(form.dataset.redirect);
       } else if (form.dataset.success) {

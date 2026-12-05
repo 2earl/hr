@@ -78,3 +78,12 @@ revisited; the code and tests name the rule.
   new one. At most one open offer per candidate.
 - The candidate's acceptance is the hiring step: no one retypes the record or the pay.
 - The offer link lives at `/offers/<secret>`, outside `/careers`, and is kept as a hash only.
+
+## 2026-12-05 — Onboarding (WP-44)
+
+- Organizations HR makes in login are named "<name> · HR" (a suffix, so the name reads first);
+  login doesn't need unique names, and the mark shows what they were made for. HR keeps the plain
+  name. Names are limited to 55 characters so the login name fits its 60.
+- Email is verified with a six-digit code (not a link), so the person stays on the page; the
+  verified address is the organization's HR contact and the reply-to of candidate email.
+- Teams can't be HR customers (login's rule); they are labelled and offered a new organization.

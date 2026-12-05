@@ -142,3 +142,7 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
 ## Phase 14: Written Offers (2026-12-05)
 
 - **WP-43: Written Offers** (`done`) — an organization admin (strong sign-in) sends a written offer: start date, way of working, monthly gross pay and payment day, what the organization promises, and 3–30 days to answer. The candidate reads it on a private link (`/offers/<secret>`, hash only) and accepts or declines (with an optional note) themselves; accepting creates the person, their pay terms from the start date and onboarding in one step. Offers can be withdrawn with a note and expire daily; the person who sent it is told of the answer; pay is shown to admins only and never written to the audit log.
+
+## Phase 15: Onboarding (2026-12-05)
+
+- **WP-44: Verified Setup, Any Name** (`done`) — HR can be set up for a new organization with any name: after a six-digit code sent to the HR contact email is entered (15 minutes, five tries, three sends, five setups a day), login makes "<name> · HR" with the person as owner and HR on (`OrganizationProvisioning.createSelfService`), and HR opens it. An organization the person owns or administers in login goes through the same code. A 2earl team (an app's own staff group) is shown as such and offered a new organization, instead of a setup login refuses. Someone in no organization lands on the new-organization page. The verified address becomes reply-to on email to candidates.

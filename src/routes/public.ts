@@ -197,7 +197,8 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
     subject: mt.appliedSubject(org.name, job.title),
     paragraphs: mt.appliedBody(job.title, dateText(lang, slaDueAt)),
     action: { label: mt.statusLink, url: statusUrl },
-    footer: mt.footer(org.name),
+    footer: org.contact_email ? mt.footerReply(org.name) : mt.footer(org.name),
+    replyTo: org.contact_email ?? null,
   });
 
   return c.json(
