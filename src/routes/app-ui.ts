@@ -1,8 +1,17 @@
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { systemClock } from '../adapters/system';
-import { holds, isOrgMember, organizationsOf } from '../authz';
+import { holds, isOrgMember, organizationsOf, orgRoleOf } from '../authz';
 import { escHtml, renderPage } from '../brand';
-import { apiForm, day, field, input, money, select, selectWith, textarea } from '../console/forms';
+import {
+  apiForm,
+  dateText,
+  field,
+  input,
+  money,
+  select,
+  selectWith,
+  textarea,
+} from '../console/forms';
 import { type Section, pageHead, shell } from '../console/layout';
 import {
   type PageCtx,
@@ -17,6 +26,7 @@ import {
 } from '../console/pages';
 import { loadSession, recentStrongSignIn } from '../session';
 import type { HrPermission } from '../domain/authz-manifest';
+import { slugify } from '../domain/recruiting';
 import {} from '../domain/firasah';
 import {} from '../domain/recruiting';
 import {} from '../domain/stewardship';
@@ -35,6 +45,7 @@ import {
   type Dictionary,
   type Lang,
   type PeopleOpsText,
+  type WorkspaceText,
   peopleOpsText,
   t,
   workspaceText,
@@ -77,33 +88,85 @@ const SECTION_NEEDS: Readonly<Record<Exclude<Section, 'today' | 'me'>, readonly 
 
 const label = (text: ConsoleText, code: string) => escHtml(text.labels[code] ?? code);
 
-function page(lang: Lang, title: string, body: string, csrf?: string): string {
-  return renderPage(lang, title, body, csrf ? { csrf } : {});
+/** Pages before the workspace (choosing, setting up, refusals): brand, language and sign-out. */
+function gate(c: Context<AppEnv>, lang: Lang, title: string, body: string, csrf?: string): string {
+  const dict = t(lang);
+  const other = lang === 'en' ? 'tr' : 'en';
+  const signOut = csrf
+    ? ` · <form data-api="/auth/logout" data-redirect="${escHtml(loginSignOutUrl(c.env.LOGIN_ORIGIN, clientId(c.env.ORIGIN), `${c.env.ORIGIN}/`))}" data-error="" style="display:inline"><button class="linklike" type="submit">${escHtml(dict.signOut)}</button><span role="status"></span></form>`
+    : '';
+  return renderPage(
+    lang,
+    title,
+    `<header class="gate-bar"><a class="brand" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${escHtml(dict.brandName)}</a>
+      <span><a href="${escHtml(c.req.path)}?lang=${other}" hreflang="${other}" lang="${other}">${other === 'en' ? 'English' : 'Türkçe'}</a>${signOut}</span></header>
+    <main class="gate" id="main">${body}</main>`,
+    csrf ? { csrf, workspace: true } : { workspace: true },
+  );
 }
 
-function notice(lang: Lang, title: string, message: string): string {
-  return page(lang, title, `<section class="card"><p>${escHtml(message)}</p></section>`);
+function notice(c: Context<AppEnv>, lang: Lang, message: string, csrf?: string): string {
+  return gate(
+    c,
+    lang,
+    t(lang).brandName,
+    `<section class="panel"><div class="panel-body"><p>${escHtml(message)}</p></div></section>`,
+    csrf,
+  );
 }
 
-/** Which organization to open: one form per organization, posting to `/app/org`. */
-function chooser(
+interface Membership {
+  orgId: string;
+  name: string;
+  role: string;
+  team: string | null;
+}
+
+/** Organizations HR can serve: customers, and HR's own team (not other apps' teams). */
+const forHr = (orgs: Membership[]) => orgs.filter((o) => o.team === null || o.team === 'hr');
+
+/** Which organization to open: HR's state and the person's role in each, HR-enabled first. */
+async function chooser(
+  c: Context<AppEnv>,
   lang: Lang,
-  title: string,
-  text: ConsoleText,
-  orgs: { orgId: string; name: string }[],
+  orgs: Membership[],
   csrf: string,
-): string {
-  const rows = orgs
+): Promise<string> {
+  const text = consoleText(lang);
+  const ws = workspaceText(lang);
+  const ids = orgs.map((o) => o.orgId);
+  const enabled = new Set<string>();
+  if (ids.length) {
+    const rows = await c.env.DB.prepare(
+      `SELECT id FROM orgs WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 'active'`,
+    )
+      .bind(...ids)
+      .all<{ id: string }>();
+    for (const r of rows.results) enabled.add(r.id);
+  }
+  const sorted = [...orgs].sort(
+    (a, b) =>
+      Number(enabled.has(b.orgId)) - Number(enabled.has(a.orgId)) ||
+      a.name.localeCompare(b.name, lang),
+  );
+  const list = sorted
     .map(
-      (o) =>
-        `<form method="post" action="/app/org" class="card" style="display:flex;justify-content:space-between;align-items:center;gap:1rem">` +
-        `<strong>${escHtml(o.name)}</strong>` +
-        `<input type="hidden" name="org" value="${escHtml(o.orgId)}" />` +
-        `<input type="hidden" name="csrf" value="${escHtml(csrf)}" />` +
-        `<button class="btn" type="submit">${escHtml(text.open)}</button></form>`,
+      (
+        o,
+      ) => `<li><span class="ico${enabled.has(o.orgId) ? ' good' : ''}" aria-hidden="true">${escHtml(o.name.slice(0, 1).toLocaleUpperCase(lang))}</span>
+        <div class="what"><strong>${escHtml(o.name)}</strong><small>${escHtml(ws.roles[o.role] ?? o.role)} · ${escHtml(enabled.has(o.orgId) ? ws.hrOn : ws.hrOff)}</small></div>
+        <form method="post" action="/app/org" class="end"><input type="hidden" name="org" value="${escHtml(o.orgId)}" /><input type="hidden" name="csrf" value="${escHtml(csrf)}" />
+          <button class="btn-quiet" type="submit" aria-label="${escHtml(`${text.open}: ${o.name}`)}">${escHtml(text.open)}</button></form></li>`,
     )
     .join('');
-  return page(lang, title, `<h1>${escHtml(text.chooseOrg)}</h1>${rows}`);
+  return gate(
+    c,
+    lang,
+    text.chooseOrg,
+    `<header class="page-head"><div><h1>${escHtml(text.chooseOrg)}</h1><p>${escHtml(ws.chooseLede)}</p></div></header>
+     <section class="panel"><ul class="rows">${list}</ul></section>`,
+    csrf,
+  );
 }
 
 // The chooser again, to switch to another organization.
@@ -111,17 +174,16 @@ appUiRoutes.get('/app/org', async (c) => {
   const session = await loadSession(c);
   if (!session) return c.redirect('/auth/login?next=/app', 302);
   const lang = await resolveLang(c, session.user_id);
-  const dict = t(lang);
   const text = consoleText(lang);
   c.header('cache-control', 'no-store');
-  let orgs: { orgId: string; name: string }[];
+  let orgs: Membership[];
   try {
-    orgs = await organizationsOf(c.env, session.user_id);
+    orgs = forHr(await organizationsOf(c.env, session.user_id));
   } catch {
-    return c.html(notice(lang, dict.brandName, text.authUnavailable), 503);
+    return c.html(notice(c, lang, text.authUnavailable), 503);
   }
   if (orgs.length === 0) return c.redirect('/app', 303);
-  return c.html(chooser(lang, dict.brandName, text, orgs, session.csrf_token));
+  return c.html(await chooser(c, lang, orgs, session.csrf_token));
 });
 
 // Opens the chosen organization: the session's CSRF token, and membership checked with login.
@@ -141,9 +203,9 @@ appUiRoutes.post('/app/org', async (c) => {
   try {
     member = await isOrgMember(c.env, org, session.user_id);
   } catch {
-    return c.html(notice(lang, t(lang).brandName, text.authUnavailable), 503);
+    return c.html(notice(c, lang, text.authUnavailable, session.csrf_token), 503);
   }
-  if (!member) return c.html(notice(lang, t(lang).brandName, text.notMember), 403);
+  if (!member) return c.html(notice(c, lang, text.notMember, session.csrf_token), 403);
   await c.env.DB.prepare('UPDATE console_sessions SET org_id = ? WHERE id = ?')
     .bind(org, session.id)
     .run();
@@ -165,25 +227,26 @@ appUiRoutes.get('/app', async (c) => {
   // A sign-in that named no organization (the button on the home page): the one the person is
   // in is opened; with several they choose; with none they're told where to make one.
   if (!orgId) {
-    let orgs: { orgId: string; name: string }[];
+    let orgs: Membership[];
     try {
-      orgs = await organizationsOf(c.env, session.user_id);
+      orgs = forHr(await organizationsOf(c.env, session.user_id));
     } catch {
-      return c.html(notice(lang, dict.brandName, text.authUnavailable), 503);
+      return c.html(notice(c, lang, text.authUnavailable, session.csrf_token), 503);
     }
     if (orgs.length === 0) {
       return c.html(
-        page(
+        gate(
+          c,
           lang,
           dict.brandName,
-          `<section class="card"><p>${escHtml(text.noOrgYet)}</p><p><a href="${escHtml(`${c.env.LOGIN_ORIGIN}/account/orgs`)}">${escHtml(text.createOrg)}</a></p></section>`,
+          `<section class="panel"><div class="panel-body"><p>${escHtml(text.noOrgYet)}</p><p><a class="btn" href="${escHtml(`${c.env.LOGIN_ORIGIN}/account/orgs`)}">${escHtml(text.createOrg)}</a></p></div></section>`,
+          session.csrf_token,
         ),
       );
     }
-    if (orgs.length > 1)
-      return c.html(chooser(lang, dict.brandName, text, orgs, session.csrf_token));
+    if (orgs.length > 1) return c.html(await chooser(c, lang, orgs, session.csrf_token));
     orgId = orgs[0]?.orgId ?? null;
-    if (!orgId) return c.html(notice(lang, dict.brandName, text.noOrg));
+    if (!orgId) return c.html(notice(c, lang, text.noOrg, session.csrf_token));
     await c.env.DB.prepare('UPDATE console_sessions SET org_id = ? WHERE id = ?')
       .bind(orgId, session.id)
       .run();
@@ -208,9 +271,9 @@ appUiRoutes.get('/app', async (c) => {
     member = isMember;
     can = new Set(CONSOLE_PERMISSIONS.filter((_, i) => grants[i]));
   } catch {
-    return c.html(notice(lang, dict.brandName, text.authUnavailable), 503);
+    return c.html(notice(c, lang, text.authUnavailable, session.csrf_token), 503);
   }
-  if (!member) return c.html(notice(lang, dict.brandName, text.notMember), 403);
+  if (!member) return c.html(notice(c, lang, text.notMember, session.csrf_token), 403);
   const allowed = new Set<Section>(['today', 'me']);
   for (const [section, needs] of Object.entries(SECTION_NEEDS) as [
     Section,
@@ -224,7 +287,28 @@ appUiRoutes.get('/app', async (c) => {
     .first<{ id: string; name: string; slug: string; status: string }>();
 
   if (!org) {
-    return c.html(page(lang, text.setupTitle, renderSetup(orgId, text), session.csrf_token));
+    // Setting HR up: the name login knows, a free careers address, and what will happen. Only an
+    // owner or admin can (login decides again when the form is sent).
+    let membership: Membership | undefined;
+    let role: string | null = null;
+    try {
+      role = await orgRoleOf(c.env, orgId, session.user_id);
+      membership = (await organizationsOf(c.env, session.user_id)).find((o) => o.orgId === orgId);
+    } catch {
+      membership = undefined;
+    }
+    const ws = workspaceText(lang);
+    const canSetUp = role === 'owner' || role === 'admin';
+    const body = canSetUp
+      ? renderSetup(
+          orgId,
+          text,
+          ws,
+          membership?.name ?? '',
+          await freeSlug(c.env.DB, membership?.name ?? ''),
+        )
+      : `<section class="panel"><div class="panel-body"><p>${escHtml(ws.setupAskAdmin)}</p><p><a href="/app/org">${escHtml(text.changeOrg)}</a></p></div></section>`;
+    return c.html(gate(c, lang, text.setupTitle, body, session.csrf_token));
   }
 
   const requested = c.req.query('tab');
@@ -254,6 +338,14 @@ appUiRoutes.get('/app', async (c) => {
     strong,
   };
 
+  // The person's name rather than their account ID, where HR knows it.
+  const named = await c.env.DB.prepare(
+    'SELECT full_name FROM people WHERE org_id = ? AND user_id = ? LIMIT 1',
+  )
+    .bind(org.id, session.user_id)
+    .first<{ full_name: string }>();
+  const displayName = named?.full_name ?? ws.you;
+
   let contentHtml: string;
   let status: 200 | 403 | 404 = 200;
   let crumb = ws.nav[tab];
@@ -271,7 +363,7 @@ appUiRoutes.get('/app', async (c) => {
   } else if (tab === 'today') {
     contentHtml = today.html;
   } else if (tab === 'me') {
-    contentHtml = `${pageHead(ws.nav.me)}${await renderMyRecord(c.env.DB, org.id, session.user_id, text, can)}`;
+    contentHtml = `${pageHead(ws.nav.me)}${await renderMyRecord(c.env.DB, org.id, session.user_id, text, can, lang)}`;
   } else if (tab === 'jobs' && c.req.query('candidate')) {
     crumb = ws.candidate;
     contentHtml = can.has('hr:candidates.read')
@@ -336,7 +428,7 @@ appUiRoutes.get('/app', async (c) => {
             ),
             error: text.saveFailed,
           },
-          userLabel: session.user_id,
+          userLabel: displayName,
           crumb,
         },
         contentHtml,
@@ -354,19 +446,42 @@ interface OrgRow {
   status: string;
 }
 
-function renderSetup(orgId: string, text: ConsoleText): string {
-  return `<section class="card">
-    <h1 style="margin-top:0">${escHtml(text.setupTitle)}</h1>
-    <p>${escHtml(text.setupBody)}</p>
+/** A careers address not yet taken, from the organization's name. */
+async function freeSlug(db: D1Database, name: string): Promise<string> {
+  const base =
+    slugify(
+      name
+        .replace(/ı/g, 'i')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, ''),
+    ) || 'kurum';
+  for (let n = 1; n < 50; n++) {
+    const candidate = n === 1 ? base : `${base}-${n}`;
+    const taken = await db.prepare('SELECT 1 FROM orgs WHERE slug = ?').bind(candidate).first();
+    if (!taken) return candidate;
+  }
+  return `${base}-${Date.now() % 100000}`;
+}
+
+function renderSetup(
+  orgId: string,
+  text: ConsoleText,
+  ws: WorkspaceText,
+  name: string,
+  slug: string,
+): string {
+  return `<header class="page-head"><div><h1>${escHtml(text.setupTitle)}</h1></div></header>
+    <section class="panel current"><div class="panel-body">
+    <ul class="checks">${ws.setupWill.map((l) => `<li>${escHtml(l)}</li>`).join('')}</ul>
     ${apiForm({
       api: '/v1/orgs',
       extra: { id: orgId },
       submit: text.setupSubmit,
       error: text.setupFailed,
-      inner: `${input('name', text.setupName, 'text', 'required minlength="2" maxlength="120"')}
-        ${input('slug', text.setupSlug, 'text', 'required pattern="[a-z0-9-]{2,64}" maxlength="64"', text.setupSlugHint)}`,
+      inner: `${input('name', text.setupName, 'text', `required minlength="2" maxlength="120" value="${escHtml(name)}"`)}
+        ${input('slug', text.setupSlug, 'text', `required pattern="[a-z0-9-]{2,64}" maxlength="64" value="${escHtml(slug)}"`, text.setupSlugHint)}`,
     })}
-  </section>`;
+  </div></section>`;
 }
 
 /** Add a person (people stewards). */
@@ -452,6 +567,7 @@ async function renderMyRecord(
   userId: string,
   text: ConsoleText,
   can: ReadonlySet<HrPermission>,
+  lang: Lang,
 ): Promise<string> {
   const me = await db
     .prepare(
@@ -459,7 +575,22 @@ async function renderMyRecord(
     )
     .bind(orgId, userId)
     .first<{ id: string; full_name: string; title: string; department: string; status: string }>();
-  if (!me) return `<section class="card"><p>${escHtml(text.noPersonRecord)}</p></section>`;
+  if (!me) {
+    // A people steward without a record of their own (often the owner who set HR up) makes one.
+    if (!can.has('hr:people.write')) {
+      return `<section class="panel"><div class="panel-body"><p>${escHtml(text.noPersonRecord)}</p></div></section>`;
+    }
+    const ws = workspaceText(lang);
+    return `<section class="panel current"><div class="panel-head"><h2>${escHtml(ws.createSelf)}</h2></div><div class="panel-body">
+      <p class="muted">${escHtml(ws.createSelfLede)}</p>${apiForm({
+        api: `/v1/orgs/${encodeURIComponent(orgId)}/people`,
+        submit: ws.createSelf,
+        error: text.saveFailed,
+        extra: { user_id: userId },
+        inner: `<div class="row">${input('full_name', text.fullName, 'text', 'required minlength="2" maxlength="120" autocomplete="name"')}${input('email', text.email, 'email', 'required maxlength="180" autocomplete="email"')}</div>
+          <div class="row">${input('title', text.title, 'text', 'maxlength="120"')}${input('start_date', text.startDate, 'date', `required value="${new Date(systemClock.now() * 1000).toISOString().slice(0, 10)}"`)}</div>`,
+      })}</div></section>`;
+  }
 
   const q = (sql: string) => db.prepare(sql).bind(orgId, me.id);
   const [covenants, checkins, reviews, balances] = await db.batch([
@@ -509,7 +640,7 @@ async function renderMyRecord(
     ? covenantsRows
         .map((cv) => {
           const mine = cv.person_acknowledged_at
-            ? `<span class="badge">${escHtml(text.youAccepted)} · ${day(cv.person_acknowledged_at)}</span>`
+            ? `<span class="badge">${escHtml(text.youAccepted)} · ${dateText(lang, cv.person_acknowledged_at)}</span>`
             : postForm(
                 `${base}/covenants/${encodeURIComponent(cv.id)}/acknowledge`,
                 text,
@@ -517,9 +648,9 @@ async function renderMyRecord(
                 text.acknowledge,
               );
           const theirs = cv.manager_acknowledged_at
-            ? `<span class="badge">${escHtml(text.managerAccepted)} · ${day(cv.manager_acknowledged_at)}</span>`
+            ? `<span class="badge">${escHtml(text.managerAccepted)} · ${dateText(lang, cv.manager_acknowledged_at)}</span>`
             : `<span class="badge">${escHtml(text.awaitingManager)}</span>`;
-          return `<article class="card"><p class="muted">${day(cv.created_at)}</p>
+          return `<article class="card"><p class="muted">${dateText(lang, cv.created_at)}</p>
             ${field(text.roleStewardship, cv.role_stewardship)}
             ${field(text.workingNorms, cv.working_norms)}
             ${field(text.orgCommitments, cv.org_commitments)}
@@ -546,7 +677,7 @@ async function renderMyRecord(
                   text.send,
                   'org_kept_promises',
                 );
-          return `<article class="card"><p><span class="badge">${label(text, ck.milestone)}</span> <span class="muted">${day(ck.created_at)}</span></p>
+          return `<article class="card"><p><span class="badge">${label(text, ck.milestone)}</span> <span class="muted">${dateText(lang, ck.created_at)}</span></p>
             <p><strong>${escHtml(text.orgView)}</strong><br />${escHtml(orgSays)}</p>${mine}</article>`;
         })
         .join('')
@@ -557,7 +688,7 @@ async function renderMyRecord(
         .map((rv) => {
           const mine = rv.acknowledged_at
             ? field(text.yourReflection, rv.person_reflection) ||
-              `<span class="badge">${escHtml(text.markRead)} · ${day(rv.acknowledged_at)}</span>`
+              `<span class="badge">${escHtml(text.markRead)} · ${dateText(lang, rv.acknowledged_at)}</span>`
             : postForm(
                 `${base}/naseehah/${encodeURIComponent(rv.id)}/reflect`,
                 text,
@@ -756,7 +887,7 @@ async function renderPerson(
           (t) =>
             `<div class="inline-forms"><span>${t.completed_at ? '✓' : '○'} ${escHtml(t.title)}</span>${
               t.completed_at
-                ? `<span class="muted">${escHtml(ops.done)} · ${day(t.completed_at)}</span>`
+                ? `<span class="muted">${escHtml(ops.done)} · ${dateText(lang, t.completed_at)}</span>`
                 : steward
                   ? apiForm({
                       api: `${api}/onboarding/${encodeURIComponent(t.id)}/complete`,
@@ -813,12 +944,12 @@ async function renderPerson(
 
     const covHtml = covRows
       .map(
-        (cv) => `<article class="card"><p class="muted">${day(cv.created_at)}</p>
+        (cv) => `<article class="card"><p class="muted">${dateText(lang, cv.created_at)}</p>
           ${field(text.roleStewardship, cv.role_stewardship)}
           ${field(text.workingNorms, cv.working_norms)}
           ${field(ops.orgCommitments, cv.org_commitments)}
-          <p><span class="badge">${escHtml(cv.person_acknowledged_at ? `${ops.personAccepted} · ${day(cv.person_acknowledged_at)}` : ops.awaitingPerson)}</span>
-          ${cv.manager_acknowledged_at ? `<span class="badge">${escHtml(text.managerAccepted)} · ${day(cv.manager_acknowledged_at)}</span>` : ''}</p>
+          <p><span class="badge">${escHtml(cv.person_acknowledged_at ? `${ops.personAccepted} · ${dateText(lang, cv.person_acknowledged_at)}` : ops.awaitingPerson)}</span>
+          ${cv.manager_acknowledged_at ? `<span class="badge">${escHtml(text.managerAccepted)} · ${dateText(lang, cv.manager_acknowledged_at)}</span>` : ''}</p>
           ${
             !cv.manager_acknowledged_at && canAcknowledgeCovenant(caps, 'manager')
               ? apiForm({
@@ -836,7 +967,7 @@ async function renderPerson(
       .map(
         (
           ck,
-        ) => `<article class="card"><p><span class="badge">${label(text, ck.milestone)}</span> <span class="muted">${day(ck.created_at)}</span></p>
+        ) => `<article class="card"><p><span class="badge">${label(text, ck.milestone)}</span> <span class="muted">${dateText(lang, ck.created_at)}</span></p>
           <p><strong>${escHtml(text.orgView)}</strong><br />${escHtml(ck.org_kept_promises ? text.orgKept : text.orgNotKept)}</p>
           ${field(ops.stewardshipNote, ck.person_stewardship_note)}${field(ops.blockersNote, ck.blockers_removed_note)}${field(ops.naseehahNote, ck.naseehah_note)}
           <p><strong>${escHtml(ops.personAnswer)}</strong><br />${
@@ -850,7 +981,7 @@ async function renderPerson(
       .map(
         (rv) => `<article class="card"><p><span class="badge">${escHtml(rv.period)}</span></p>
           ${field(text.quwwahGrowth, rv.quwwah_growth)}${field(text.amanahStewardship, rv.amanah_stewardship)}${field(text.supportNeeded, rv.support_needed)}
-          ${rv.acknowledged_at ? field(ops.personAnswer, rv.person_reflection) || `<span class="badge">${escHtml(text.markRead)} · ${day(rv.acknowledged_at)}</span>` : `<p class="muted">${escHtml(ops.notAnswered)}</p>`}</article>`,
+          ${rv.acknowledged_at ? field(ops.personAnswer, rv.person_reflection) || `<span class="badge">${escHtml(text.markRead)} · ${dateText(lang, rv.acknowledged_at)}</span>` : `<p class="muted">${escHtml(ops.notAnswered)}</p>`}</article>`,
       )
       .join('');
 

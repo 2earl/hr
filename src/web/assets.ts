@@ -9,7 +9,9 @@
  * - Checkboxes are sent as booleans; empty optional text fields are left out.
  * - `data-success`: message shown in place of the form; `data-redirect`: page to open after;
  *   with neither, the page reloads.
- * - `data-error`: message shown when the request fails.
+ * - `data-error`: message shown when the request fails and the API's code has no message of its
+ *   own (codes with a message, and the field they belong to, come from `uiMessages` in i18n).
+ * - `data-done`: the note shown after the page reloads (default "Saved.").
  * - `data-confirm`: question asked first; nothing is sent unless the person agrees.
  * Pages with a `<meta name="csrf-token">` (the console) send it as `x-csrf-token`.
  */
@@ -17,26 +19,78 @@ export const FORMS_JS = `'use strict';
 (() => {
   const meta = document.querySelector('meta[name="csrf-token"]');
   const csrf = meta ? meta.getAttribute('content') : '';
+  let ui = { sending: '…', saved: '', failed: '', offline: '', errors: {} };
+  try { ui = Object.assign(ui, JSON.parse(document.getElementById('hr-ui').textContent)); } catch (_) {}
   const list = (v) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
-  // <input data-filter="x"> narrows <ul data-filtered="x"> to rows whose data-search contains
-  // every word typed (Turkish dotted/dotless i folded).
-  const fold = (v) => v.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+
+  // A short note that stays after a reload ("Saved.", "Leave requested.").
+  const toast = document.querySelector('.toast');
+  const show = (text) => {
+    if (!toast || !text) return;
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(show.t);
+    show.t = setTimeout(() => { toast.hidden = true; }, 4500);
+  };
+  try {
+    const flash = sessionStorage.getItem('hr-flash');
+    if (flash) { sessionStorage.removeItem('hr-flash'); show(flash); }
+  } catch (_) {}
+
+  // <input data-filter="x"> narrows [data-filtered="x"] to rows whose data-search holds every word
+  // typed (case, Turkish dotted/dotless i and accents folded).
+  const fold = (v) => v.toLocaleLowerCase('tr').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/ı/g, 'i');
   document.addEventListener('input', (event) => {
     const box = event.target;
     if (!(box instanceof HTMLInputElement) || !box.dataset.filter) return;
-    const list = document.querySelector('[data-filtered="' + box.dataset.filter + '"]');
-    if (!list) return;
+    const scope = document.querySelector('[data-filtered="' + box.dataset.filter + '"]');
+    if (!scope) return;
     const words = fold(box.value).split(/\\s+/).filter(Boolean);
-    for (const row of list.querySelectorAll('[data-search]')) {
+    for (const row of scope.querySelectorAll('[data-search]')) {
       const text = fold(row.getAttribute('data-search') || '');
       row.hidden = !words.every((w) => text.includes(w));
     }
   });
+
+  const clearErrors = (form) => {
+    for (const el of form.querySelectorAll('[aria-invalid="true"]')) el.removeAttribute('aria-invalid');
+    for (const el of form.querySelectorAll('.field-error')) el.remove();
+  };
+  // The message goes beside the field it is about, which is marked and focused; nothing typed is lost.
+  const showError = (form, code, status) => {
+    const entry = ui.errors[code];
+    const message = entry ? entry[0] : (navigator.onLine === false ? ui.offline : (form.dataset.error || ui.failed));
+    const fields = entry ? entry.slice(1) : [];
+    for (const name of fields) {
+      const field = form.querySelector('[name="' + name + '"]');
+      if (!field) continue;
+      field.setAttribute('aria-invalid', 'true');
+      const note = document.createElement('small');
+      note.className = 'field-error';
+      note.id = 'err-' + name + '-' + Math.random().toString(36).slice(2, 7);
+      note.textContent = message;
+      field.setAttribute('aria-describedby', note.id);
+      (field.closest('label') || field).insertAdjacentElement('afterend', note);
+      field.focus();
+      return;
+    }
+    if (status) status.textContent = message;
+  };
+
   document.addEventListener('submit', async (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || !form.dataset.api) return;
+    if (!(form instanceof HTMLFormElement)) return;
+    const button = event.submitter || form.querySelector('button[type="submit"]') || form.querySelector('button');
+    // Plain forms (choosing an organization, a month) still say they are working.
+    if (!form.dataset.api) {
+      if (button && form.method.toLowerCase() === 'post') {
+        setTimeout(() => { button.disabled = true; button.textContent = ui.sending; }, 0);
+      }
+      return;
+    }
     event.preventDefault();
     if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) return;
+    clearErrors(form);
     let body = {};
     for (const [key, value] of new FormData(form)) {
       if (typeof value === 'string' && value.trim() === '') continue;
@@ -46,49 +100,61 @@ export const FORMS_JS = `'use strict';
     for (const name of list(form.dataset.bool)) if (name in body) body[name] = body[name] === 'true';
     for (const name of list(form.dataset.number)) if (name in body) body[name] = Number(body[name]);
     if (form.dataset.extra) body = Object.assign(body, JSON.parse(form.dataset.extra));
-    const button = form.querySelector('button[type="submit"]') || form.querySelector('button');
     const status = form.querySelector('[role="status"]');
-    if (button) button.disabled = true;
+    const label = button ? button.textContent : '';
+    if (button) { button.disabled = true; button.textContent = ui.sending; }
     if (status) status.textContent = '';
+    let res = null;
     try {
       const headers = { 'content-type': 'application/json' };
       if (csrf) headers['x-csrf-token'] = csrf;
-      const res = await fetch(form.dataset.api, {
+      res = await fetch(form.dataset.api, {
         method: form.dataset.method || 'POST',
         credentials: 'same-origin',
         headers,
         body: JSON.stringify(body),
       });
-      if (res.ok) {
-        if (form.dataset.redirect) {
-          location.assign(form.dataset.redirect);
-        } else if (form.dataset.success) {
-          const done = document.createElement('div');
-          done.className = 'notice';
-          done.setAttribute('role', 'status');
-          done.setAttribute('tabindex', '-1');
-          const text = document.createElement('p');
-          text.textContent = form.dataset.success;
-          done.appendChild(text);
-          let data = null;
-          try { data = await res.json(); } catch (_) {}
-          if (data && typeof data.status_url === 'string' && form.dataset.statusLabel &&
-              data.status_url.startsWith(location.origin + '/careers/status/')) {
-            const link = document.createElement('a');
-            link.href = data.status_url;
-            link.textContent = form.dataset.statusLabel;
-            done.appendChild(link);
-          }
-          form.replaceWith(done);
-          done.focus();
-        } else {
-          location.reload();
-        }
-        return;
-      }
     } catch (_) {}
-    if (status) status.textContent = form.dataset.error || '';
-    if (button) button.disabled = false;
+    if (res && res.ok) {
+      const done = form.dataset.done || ui.saved;
+      if (form.dataset.redirect) {
+        try { sessionStorage.setItem('hr-flash', done); } catch (_) {}
+        location.assign(form.dataset.redirect);
+      } else if (form.dataset.success) {
+        const box = document.createElement('div');
+        box.className = 'notice';
+        box.setAttribute('role', 'status');
+        box.setAttribute('tabindex', '-1');
+        const text = document.createElement('p');
+        text.textContent = form.dataset.success;
+        box.appendChild(text);
+        let data = null;
+        try { data = await res.json(); } catch (_) {}
+        if (data && typeof data.status_url === 'string' && form.dataset.statusLabel &&
+            data.status_url.startsWith(location.origin + '/careers/status/')) {
+          const link = document.createElement('a');
+          link.href = data.status_url;
+          link.textContent = form.dataset.statusLabel;
+          box.appendChild(link);
+        }
+        form.replaceWith(box);
+        box.focus();
+      } else {
+        try { sessionStorage.setItem('hr-flash', done); } catch (_) {}
+        location.reload();
+      }
+      return;
+    }
+    let code = '';
+    if (res) { try { code = (await res.json()).error || ''; } catch (_) {} }
+    if (!res) code = '';
+    if (button) { button.disabled = false; button.textContent = label; }
+    if (!res) { if (status) status.textContent = ui.offline; return; }
+    if (code === 'step_up_required' || code === 'unauthorized') {
+      if (status) status.textContent = (ui.errors[code] || [ui.failed])[0];
+      return;
+    }
+    showError(form, code, status);
   });
 })();
 `;
@@ -142,6 +208,11 @@ textarea { min-height: 5.5rem; }
   padding: 0.75rem 1rem; }
 [role="status"]:empty { display: none; }
 form [role="status"] { color: var(--alert); }
+.toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); z-index: 10;
+  background: var(--fg); color: var(--bg); padding: 0.7rem 1.1rem; border-radius: 0.6rem;
+  box-shadow: 0 8px 24px -10px rgb(0 0 0 / 40%); font-weight: 600; max-width: calc(100vw - 2rem); }
+.field-error { display: block; color: var(--alert); font-size: 0.88rem; margin: -0.5rem 0 0.9rem; }
+[aria-invalid="true"] { border-color: var(--alert) !important; outline-color: var(--alert); }
 details > summary { cursor: pointer; font-family: var(--display); font-weight: 600; }
 details[open] > summary { margin-bottom: 1rem; }
 .inline-forms { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.75rem; }

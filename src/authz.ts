@@ -246,11 +246,27 @@ export async function holds(
 export async function organizationsOf(
   env: Env,
   userId: string,
-): Promise<{ orgId: string; name: string }[]> {
+): Promise<{ orgId: string; name: string; role: string; team: string | null }[]> {
   const orgs = (env as unknown as { ORGS?: OrgsBinding }).ORGS;
   if (!orgs) throw new AuthzUnavailable();
   try {
-    return (await orgs.membershipsOf(userId)).map((m) => ({ orgId: m.orgId, name: m.name }));
+    return (await orgs.membershipsOf(userId)).map((m) => ({
+      orgId: m.orgId,
+      name: m.name,
+      role: m.role,
+      team: m.team ?? null,
+    }));
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
+/** The user's role in the organization per login (`owner`, `admin`, …), or null. */
+export async function orgRoleOf(env: Env, orgId: string, userId: string): Promise<string | null> {
+  const orgs = (env as unknown as { ORGS?: OrgsBinding }).ORGS;
+  if (!orgs) throw new AuthzUnavailable();
+  try {
+    return await orgs.roleOf(orgId, userId);
   } catch {
     throw new AuthzUnavailable();
   }

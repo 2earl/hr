@@ -148,4 +148,24 @@ table.data tr:last-child td { border-bottom: none; }
   .stats { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+.gate-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.9rem 1.5rem;
+  border-bottom: 1px solid var(--rule); background: var(--surface); font-size: 0.95rem; }
+.gate-bar .brand { display: flex; align-items: center; gap: 0.55rem; text-decoration: none; color: var(--fg);
+  font-family: var(--display); font-weight: 600; }
+.gate { max-width: 44rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+.checks { list-style: none; padding: 0; margin: 0 0 1.25rem; display: grid; gap: 0.5rem; }
+.checks li { padding-left: 1.6rem; position: relative; }
+.checks li::before { content: '✓'; position: absolute; left: 0; color: var(--good); font-weight: 700; }
+.steps-list { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+.steps-list li { counter-increment: s; display: flex; gap: 0.85rem; align-items: center; padding: 0.75rem 1.1rem; border-bottom: 1px solid var(--rule); }
+.steps-list li:last-child { border-bottom: none; }
+.steps-list li::before { content: counter(s); flex: none; width: 1.75rem; height: 1.75rem; border-radius: 999px; display: grid; place-items: center;
+  background: var(--surface-2); color: var(--muted); font-weight: 700; font-size: 0.85rem; }
+.steps-list li.done::before { content: '✓'; background: var(--good-tint); color: var(--good); }
+.steps-list li.done .what a, .steps-list li.done .what strong { color: var(--muted); text-decoration: line-through; }
+.steps-list .what { flex: 1; } .steps-list .what small { display: block; color: var(--muted); }
+.skip { position: absolute; left: -999px; top: 0.5rem; background: var(--surface); padding: 0.5rem 0.9rem; border-radius: 0.5rem; z-index: 20; }
+.skip:focus { left: 0.5rem; }
+.preview { background: var(--surface-2); border-radius: var(--radius-md); padding: 0.85rem 1rem; margin: 0.6rem 0; white-space: pre-line; font-size: 0.92rem; }
 `;

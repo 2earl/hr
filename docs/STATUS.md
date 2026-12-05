@@ -23,6 +23,7 @@
 
 ## Notes for the next session
 
+- **2026-12-05, WP-25 (from using the live site):** the organization chooser listed other apps' teams with a filled button on every row and no sign of which had HR; choosing gave no feedback for seconds; setup asked again for the name login already knew; an owner without an HR record of their own saw an empty "My record"; replies were sent without seeing their text; errors were one generic line. Now: chooser with role and HR state (other apps' teams hidden), pending state on every form, setup prefilled with a free careers address, a getting-started checklist on Today, "create my record", reply preview with a personal note, messages beside the field they concern, a note after each save, dates as people read them, names instead of account IDs, job editing, leave requested from the time-off page. Tests: `test/ux.test.ts`.
 - **2026-12-05, WP-24:** the console is a workspace (`src/console/`): `layout.ts` (shell, page head, stats, panels, rows, the promise pair), `pages.ts` (Today, hiring, board, candidate, people, time off, settings, audit), `forms.ts`. Known gap against the theme's principle 8: console forms need the script (`/assets/forms.js`); without it they don't send. Tests: `test/workspace.test.ts`.
 - **2026-12-05, security review (`test/security.test.ts`):**
   - Console session IDs were the cookie's secret itself; only its SHA-256 is stored now (migration 0012 signs everyone out once).

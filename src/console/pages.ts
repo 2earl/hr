@@ -16,11 +16,15 @@ import {
   EMPLOYMENT_TYPES,
   REMOTE_POLICIES,
 } from '../domain/recruiting';
-import { CANDIDATE_MESSAGE_KINDS, redactCandidateForBlindReview } from '../domain/stewardship';
+import {
+  CANDIDATE_MESSAGE_KINDS,
+  redactCandidateForBlindReview,
+  renderCandidateTemplate,
+} from '../domain/stewardship';
 import { dueCheckins } from '../domain/trust-ledger';
 import type { CandidateStage } from '../domain/types';
 import type { ConsoleText, Dictionary, Lang, PeopleOpsText, WorkspaceText } from '../i18n';
-import { apiForm, day, input, select, selectWith, textarea } from './forms';
+import { apiForm, dateText, day, input, select, selectWith, textarea } from './forms';
 import { pageHead, panel, type Row, rows, sectionHref, stats, status, type Stat } from './layout';
 
 /** What every console page knows: who is asking, in which organization, in which language. */
@@ -149,7 +153,7 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
       tone: 'wait',
       title: ws.leaveToDecide(l.full_name),
       href: sectionHref('leave', ctx.lang),
-      note: `${l.start_date} → ${l.end_date}`,
+      note: `${dateText(ctx.lang, l.start_date)} → ${dateText(ctx.lang, l.end_date)}`,
     });
   }
 
@@ -165,7 +169,9 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
       tone: due.late ? 'late' : 'wait',
       title: ws.checkinOwed(p.full_name, lbl(ctx, due.milestone)),
       href: sectionHref('people', ctx.lang, `&person=${encodeURIComponent(p.id)}`),
-      note: due.late ? ws.lateSince(due.due) : ws.dueBy(due.due),
+      note: due.late
+        ? ws.lateSince(dateText(ctx.lang, due.due))
+        : ws.dueBy(dateText(ctx.lang, due.due)),
     });
   }
 
@@ -200,7 +206,9 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
       tone: late ? 'late' : 'wait',
       title: ws.candidateWaiting(name, c.job_title),
       href: sectionHref('jobs', ctx.lang, `&candidate=${encodeURIComponent(c.id)}`),
-      note: late ? ws.lateSince(day(c.sla_due_at)) : ws.dueBy(day(c.sla_due_at)),
+      note: late
+        ? ws.lateSince(dateText(ctx.lang, c.sla_due_at))
+        : ws.dueBy(dateText(ctx.lang, c.sla_due_at)),
     });
   }
 
@@ -292,8 +300,11 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
     .filter((p) => p.start_date >= addDays(d, -14) && p.start_date <= addDays(d, 14))
     .sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
 
+  const checklist = await gettingStarted(ctx, myId, people.length);
+
   const html = `${pageHead(ws.nav.today, ws.todayLede)}
-    ${owes.length ? `<h2 style="font-size:1.05rem;font-weight:500;margin:0 0 0.4rem">${escHtml(ws.whatWeOwe)}</h2><p class="muted" style="margin:0 0 0.75rem">${escHtml(ws.whatWeOweLede)}</p>${stats(owes)}` : ''}
+    ${checklist}
+    ${owes.some((o) => Number(o.value) > 0) ? `<h2 style="font-size:1.05rem;font-weight:500;margin:0 0 0.4rem">${escHtml(ws.whatWeOwe)}</h2><p class="muted" style="margin:0 0 0.75rem">${escHtml(ws.whatWeOweLede)}</p>${stats(owes)}` : ''}
     <div class="split">
       <div>${panel(ws.waitingForYou, rows(items.slice(0, 30), ws.nothingWaiting), { count: items.length, flush: true, current: items.length > 0 })}</div>
       <aside>
@@ -308,7 +319,7 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
                     tone: 'good' as const,
                     title: p.full_name,
                     href: sectionHref('people', ctx.lang, `&person=${encodeURIComponent(p.id)}`),
-                    note: ws.startsOn(p.start_date),
+                    note: ws.startsOn(dateText(ctx.lang, p.start_date)),
                   })),
                   '',
                 ),
@@ -319,6 +330,87 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
       </aside>
     </div>`;
   return { html, waiting: items.length };
+}
+
+/**
+ * First steps for whoever runs HR in the organization, ticked as they get done; gone once all are.
+ */
+async function gettingStarted(
+  ctx: PageCtx,
+  myId: string | null,
+  peopleCount: number,
+): Promise<string> {
+  const { db, org, ws, can, lang } = ctx;
+  if (!can.has('hr:people.write') && !can.has('hr:jobs.write')) return '';
+  const [jobsRes, settingsRes] = await db.batch([
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n, SUM(status = 'published') AS published FROM jobs WHERE org_id = ?",
+      )
+      .bind(org.id),
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM audit_logs WHERE org_id = ? AND action = 'org.settings_updated'",
+      )
+      .bind(org.id),
+  ]);
+  const jobs = ((jobsRes?.results ?? [])[0] ?? { n: 0, published: 0 }) as {
+    n: number;
+    published: number | null;
+  };
+  const settingsDone = (((settingsRes?.results ?? [])[0] as { n: number } | undefined)?.n ?? 0) > 0;
+  const steps: { key: keyof typeof ws.start.steps; done: boolean; href: string; show: boolean }[] =
+    [
+      {
+        key: 'self',
+        done: myId !== null,
+        href: sectionHref('me', lang),
+        show: can.has('hr:people.write'),
+      },
+      {
+        key: 'job',
+        done: jobs.n > 0,
+        href: sectionHref('jobs', lang),
+        show: can.has('hr:jobs.write'),
+      },
+      {
+        key: 'publish',
+        done: (jobs.published ?? 0) > 0,
+        href: sectionHref('jobs', lang),
+        show: can.has('hr:jobs.write'),
+      },
+      {
+        key: 'team',
+        done: peopleCount > 1,
+        href: sectionHref('people', lang),
+        show: can.has('hr:people.write'),
+      },
+      {
+        key: 'share',
+        done: (jobs.published ?? 0) > 0,
+        href: `/careers/${encodeURIComponent(org.slug)}`,
+        show: can.has('hr:jobs.write'),
+      },
+      {
+        key: 'settings',
+        done: settingsDone,
+        href: sectionHref('settings', lang),
+        show: can.has('hr:org.admin'),
+      },
+    ];
+  const shown = steps.filter((x) => x.show);
+  if (!shown.length || shown.every((x) => x.done)) return '';
+  const left = shown.filter((x) => !x.done).length;
+  return panel(
+    ws.start.title,
+    `<ol class="steps-list">${shown
+      .map((x) => {
+        const [title, note] = ws.start.steps[x.key];
+        return `<li class="${x.done ? 'done' : ''}"><div class="what">${x.done ? `<strong>${escHtml(title)}</strong>` : `<a href="${escHtml(x.href)}">${escHtml(title)}</a>`}<small>${escHtml(note)}</small></div>${x.done ? `<span class="status good">${escHtml(ws.start.done)}</span>` : ''}</li>`;
+      })
+      .join('')}</ol>`,
+    { flush: true, count: left, current: true },
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -453,10 +545,31 @@ const blindName = (c: CandRow, blind: boolean) => redactCandidateForBlindReview(
 export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string | null> {
   const { db, org, ws, text, lang } = ctx;
   const job = await db
-    .prepare('SELECT id, title, status, blind_review FROM jobs WHERE id = ? AND org_id = ?')
+    .prepare(
+      'SELECT id, title, description, status, blind_review FROM jobs WHERE id = ? AND org_id = ?',
+    )
     .bind(jobId, org.id)
-    .first<{ id: string; title: string; status: string; blind_review: number }>();
+    .first<{
+      id: string;
+      title: string;
+      description: string;
+      status: string;
+      blind_review: number;
+    }>();
   if (!job) return null;
+  const edit = ctx.can.has('hr:jobs.write')
+    ? `<details class="panel"><summary class="panel-head" style="cursor:pointer"><h2>${escHtml(ws.editJob)}</h2></summary><div class="panel-body">${apiForm(
+        {
+          api: `/v1/orgs/${encodeURIComponent(org.id)}/jobs/${encodeURIComponent(job.id)}`,
+          method: 'PATCH',
+          submit: text.save,
+          error: text.saveFailed,
+          inner: `${input('title', text.jobTitle, 'text', `required minlength="2" maxlength="140" value="${escHtml(job.title)}"`)}
+          <label class="field"><span>${escHtml(text.description)}</span><textarea name="description" required minlength="10" maxlength="20000" rows="8">${escHtml(job.description)}</textarea></label>
+          <label class="check"><input type="checkbox" name="blind_review"${job.blind_review ? ' checked' : ''} /> <span>${escHtml(ws.blindReview)}</span></label>`,
+        },
+      )}</div></details>`
+    : '';
   const cands = await db
     .prepare(
       `SELECT id, full_name, email, phone, linkedin_url, portfolio_url, meet_first_note, stage,
@@ -477,9 +590,9 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
     return `<section class="column" aria-label="${escHtml(stageWord(ctx, stage))}"><h3><span>${escHtml(stageWord(ctx, stage))}</span><span class="muted">${list.length}</span></h3>${list
       .map(
         ({ c, late }) =>
-          `<a class="cand${late ? ' late' : ''}" href="${sectionHref('jobs', lang, `&candidate=${encodeURIComponent(c.id)}`)}"><strong>${escHtml(c.full_name)}</strong><small>${escHtml(ws.applied(day(c.created_at)))}</small>${
+          `<a class="cand${late ? ' late' : ''}" href="${sectionHref('jobs', lang, `&candidate=${encodeURIComponent(c.id)}`)}"><strong>${escHtml(c.full_name)}</strong><small>${escHtml(ws.applied(dateText(lang, c.created_at)))}</small>${
             c.sla_due_at && stage !== 'hired'
-              ? `<small class="${late ? 'sla-late' : ''}">${escHtml(late ? ws.lateSince(day(c.sla_due_at)) : ws.answerBy(day(c.sla_due_at)))}</small>`
+              ? `<small class="${late ? 'sla-late' : ''}">${escHtml(late ? ws.lateSince(dateText(lang, c.sla_due_at)) : ws.answerBy(dateText(lang, c.sla_due_at)))}</small>`
               : ''
           }</a>`,
       )
@@ -487,6 +600,7 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
   }).join('');
   return `<p><a href="${sectionHref('jobs', lang)}">${escHtml(text.backToJobs)}</a></p>
     ${pageHead(job.title, ws.statusPageNote, status(lbl(ctx, job.status), job.status === 'published' ? 'good' : 'wait'))}
+    ${edit}
     <div class="board">${columns}</div>
     ${archived ? `<p class="muted">${escHtml(lbl(ctx, 'archived'))}: ${archived}</p>` : ''}`;
 }
@@ -563,20 +677,29 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
 
   const thread = panel(
     ws.messages,
-    `${messages.length ? `<ol class="thread">${messages.map((m) => `<li><p class="muted">${day(m.sent_at)} · ${escHtml(text.messageKinds[m.kind] ?? m.kind)}</p><strong>${escHtml(m.subject)}</strong><p style="white-space:pre-line;margin:0.3rem 0 0">${escHtml(m.body)}</p></li>`).join('')}</ol>` : `<p class="muted">${escHtml(ws.noMessages)}</p>`}
+    `${messages.length ? `<ol class="thread">${messages.map((m) => `<li><p class="muted">${dateText(lang, m.sent_at)} · ${escHtml(text.messageKinds[m.kind] ?? m.kind)}</p><strong>${escHtml(m.subject)}</strong><p style="white-space:pre-line;margin:0.3rem 0 0">${escHtml(m.body)}</p></li>`).join('')}</ol>` : `<p class="muted">${escHtml(ws.noMessages)}</p>`}
      ${
        writer && open
-         ? `<div class="inline-forms" style="margin-top:1rem"><span class="muted">${escHtml(text.reply)}</span>${CANDIDATE_MESSAGE_KINDS.map(
-             (k) =>
-               apiForm({
+         ? `<p class="muted" style="margin:1rem 0 0.4rem">${escHtml(text.reply)}</p>${CANDIDATE_MESSAGE_KINDS.map(
+             (k) => {
+               const preview = renderCandidateTemplate(k, lang, {
+                 orgName: org.name,
+                 jobTitle: raw.job_title,
+               });
+               return `<details><summary>${escHtml(text.messageKinds[k] ?? k)}</summary>
+               <p class="muted" style="margin:0.5rem 0 0">${escHtml(ws.replyPreview)}</p>
+               <div class="preview"><strong>${escHtml(preview.subject)}</strong>\n\n${escHtml(preview.body)}</div>
+               ${apiForm({
                  api: `${api}/respond`,
                  extra: { kind: k, lang },
-                 submit: text.messageKinds[k] ?? k,
+                 submit: `${ws.sendReply}: ${text.messageKinds[k] ?? k}`,
                  error: text.saveFailed,
                  quiet: true,
+                 inner: textarea('note', ws.personalNote, 2),
                  ...(k === 'dignified_closure' ? { confirm: ops.confirmClosure } : {}),
-               }),
-           ).join('')}</div>`
+               })}</details>`;
+             },
+           ).join('')}`
          : ''
      }`,
     { count: messages.length },
@@ -725,8 +848,8 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
      <dl class="facts"><dt>${escHtml(ws.nav.jobs)}</dt><dd><a href="${sectionHref('jobs', lang, `&job=${encodeURIComponent(raw.job_id)}`)}">${escHtml(raw.job_title)}</a></dd>
        <dt>${escHtml(text.email)}</dt><dd>${escHtml(cand.email)}</dd>
        ${cand.phone ? `<dt>Tel</dt><dd>${escHtml(cand.phone)}</dd>` : ''}
-       <dt>${escHtml(ws.application)}</dt><dd>${day(raw.created_at)}</dd>
-       ${open && raw.sla_due_at ? `<dt>${escHtml(ws.answerDue)}</dt><dd class="${late ? 'sla-late' : ''}">${escHtml(late ? ws.lateSince(day(raw.sla_due_at)) : day(raw.sla_due_at))}</dd>` : ''}
+       <dt>${escHtml(ws.application)}</dt><dd>${dateText(lang, raw.created_at)}</dd>
+       ${open && raw.sla_due_at ? `<dt>${escHtml(ws.answerDue)}</dt><dd class="${late ? 'sla-late' : ''}">${escHtml(late ? ws.lateSince(dateText(lang, raw.sla_due_at)) : dateText(lang, raw.sla_due_at))}</dd>` : ''}
      </dl>
      ${moves ? `<p class="muted" style="margin:1rem 0 0.4rem">${escHtml(text.moveTo)}</p><div class="inline-forms" style="margin-top:0">${moves}</div>` : ''}
      ${hire}${erase}`,
@@ -889,7 +1012,7 @@ export async function renderTimeOff(ctx: PageCtx, month: string | undefined): Pr
                 (
                   l,
                   i,
-                ) => `<li><span class="ico wait" aria-hidden="true">İ</span><div class="what"><strong>${escHtml(l.full_name)}</strong><small>${escHtml(l.policy)} · ${escHtml(l.start_date)} → ${escHtml(l.end_date)} (${l.days})${l.reason ? ` · ${escHtml(l.reason)}` : ''}</small></div>
+                ) => `<li><span class="ico wait" aria-hidden="true">İ</span><div class="what"><strong>${escHtml(l.full_name)}</strong><small>${escHtml(l.policy)} · ${escHtml(dateText(lang, l.start_date))} → ${escHtml(dateText(lang, l.end_date))} (${l.days})${l.reason ? ` · ${escHtml(l.reason)}` : ''}</small></div>
                 <span class="end inline-forms" style="margin:0">${apiForm({ api: `${api}/${encodeURIComponent(l.id)}/decision`, extra: { decision: 'approved' }, submit: text.approve, error: text.saveFailed, quiet: i > 0 })}${apiForm({ api: `${api}/${encodeURIComponent(l.id)}/decision`, extra: { decision: 'rejected' }, submit: text.reject, error: text.saveFailed, quiet: true })}</span></li>`,
               )
               .join('')}</ul>`
@@ -897,7 +1020,33 @@ export async function renderTimeOff(ctx: PageCtx, month: string | undefined): Pr
         { flush: true, count: decide.length, current: decide.length > 0 },
       )
     : '';
-  return `${pageHead(ws.nav.leave, ws.leaveLede, `<a class="btn-quiet" href="${sectionHref('me', lang)}">${escHtml(text.requestLeave)}</a>`)}${decisions}${calendar}`;
+  // Asking for leave, right here, for whoever has a record of their own.
+  const mine = people.find((p) => p.user_id === userId);
+  let ask = '';
+  if (mine && can.has('hr:leave.write')) {
+    const policies = await db
+      .prepare('SELECT id, name FROM leave_policies WHERE org_id = ? ORDER BY name')
+      .bind(org.id)
+      .all<{ id: string; name: string }>();
+    if (policies.results.length) {
+      ask = `<details class="panel"><summary class="panel-head" style="cursor:pointer"><h2>${escHtml(text.requestLeave)}</h2></summary><div class="panel-body">${apiForm(
+        {
+          api: `/v1/orgs/${encodeURIComponent(org.id)}/leave/requests`,
+          extra: { person_id: mine.id },
+          submit: text.requestLeave,
+          error: text.saveFailed,
+          inner: `${select(
+            'policy_id',
+            text.leaveType,
+            policies.results.map((p): [string, string] => [p.id, p.name]),
+          )}
+          <div class="row">${input('start_date', text.from, 'date')}${input('end_date', text.to, 'date')}</div>
+          ${textarea('reason', text.reason, 2)}`,
+        },
+      )}</div></details>`;
+    }
+  }
+  return `${pageHead(ws.nav.leave, ws.leaveLede)}${decisions}${ask}${calendar}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -982,7 +1131,7 @@ export async function renderSettings(ctx: PageCtx, stepUpCard: string): Promise<
   }[];
   const holidayPanel = panel(
     ws.holidays,
-    `<ul class="rows" style="margin:-1rem -1.1rem 0">${hols.map((h) => `<li><span class="ico info" aria-hidden="true">${escHtml(h.date.slice(8))}</span><div class="what"><strong>${escHtml(h.name)}</strong><small>${escHtml(h.date)} · ${escHtml(ws.holidayKinds[h.kind])}</small></div></li>`).join('')}</ul>
+    `<ul class="rows" style="margin:-1rem -1.1rem 0">${hols.map((h) => `<li><span class="ico info" aria-hidden="true">${escHtml(h.date.slice(8))}</span><div class="what"><strong>${escHtml(h.name)}</strong><small>${escHtml(dateText(ctx.lang, h.date))} · ${escHtml(ws.holidayKinds[h.kind])}</small></div></li>`).join('')}</ul>
      ${
        approver
          ? `<details style="margin-top:1rem"><summary>${escHtml(ws.addHoliday)}</summary>${apiForm({
@@ -1090,7 +1239,7 @@ export async function renderPeople(ctx: PageCtx, addPersonForm: string): Promise
             tone: x.late ? ('late' as const) : ('wait' as const),
             title: `${p.full_name} · ${lbl(ctx, x.milestone)}`,
             href: href(p.id),
-            note: x.late ? ws.lateSince(x.due) : ws.dueBy(x.due),
+            note: x.late ? ws.lateSince(dateText(lang, x.due)) : ws.dueBy(dateText(lang, x.due)),
           })),
           '',
         ),

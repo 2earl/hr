@@ -102,3 +102,4 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
   - **Ekip / People**: grouped by department, searchable, check-ins owed first.
   - **İzin / Time off**: a month calendar (others see who is away, never why or what kind) and the leave this person decides.
   - **Ayarlar / Settings** and **Denetim / Audit** (chain verified on the page).
+- **WP-25: UX Pass From Live Use** (`done`) — chooser (roles, HR state, other apps' teams hidden), prefilled setup with a free careers address, getting-started checklist, "create my record", reply preview with a personal note, field-level error messages from API codes (`uiMessages`), pending state and a note after saving, localized dates, names instead of IDs, job editing, leave from the time-off page, skip link.

@@ -1,4 +1,4 @@
-import { type Lang, t } from './i18n';
+import { type Lang, t, uiMessages } from './i18n';
 import { WORKSPACE_CSS } from './console/workspace-css';
 import { PAGE_CSS } from './web/assets';
 
@@ -158,8 +158,12 @@ export function renderPage(
   ]
     .filter(Boolean)
     .join('\n  ');
+  // The messages forms.js shows, as data (a JSON block is not run, so CSP keeps script-src 'self').
+  const ui = JSON.stringify(uiMessages(lang)).replace(/</g, '\\u003c');
   const script =
-    options.forms || options.csrf ? '\n  <script src="/assets/forms.js" defer></script>' : '';
+    options.forms || options.csrf
+      ? `\n  <script type="application/json" id="hr-ui">${ui}</script>\n  <script src="/assets/forms.js" defer></script>\n  <div class="toast" role="status" aria-live="polite" hidden></div>`
+      : '';
   return `<!doctype html>
 <html lang="${lang}">
 <head>
