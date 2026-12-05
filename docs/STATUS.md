@@ -18,6 +18,7 @@
 | WP-10 | Naseehah Growth & Sincere Counsel Reviews                | `done` | Non-ranking, private Naseehah reviews + mutual person reflection.   |
 | WP-11 | Halal Payroll & Zakat-Ready Summaries                    | `done` | Compensation terms, monthly payroll summary, zero riba/late fees.   |
 | WP-12 | On-Premises / Self-Hosted Packaging                      | `done` | Pure domain barrel export, Node adapters, and SELF_HOSTING.md.      |
+| WP-13 | Organization Switcher & Enrolment UI in `/app`           | `done` | Org selector, self-service enrolment, and CSRF-protected switching. |
 
 ## Notes for the next session
 

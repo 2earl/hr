@@ -9,6 +9,9 @@ const authzTest = env.AUTHZ as unknown as {
   testSetDown(v: boolean): Promise<void>;
   testDeny(action: string): Promise<void>;
   testBoundary(action: string): Promise<void>;
+  testMemberships(
+    list: { orgId: string; name: string; role: string; team: string | null }[],
+  ): Promise<void>;
 };
 
 const authServerTest = env.AUTH_SERVER as unknown as {
@@ -93,11 +96,19 @@ describe('2earl ecosystem auth, IAM & AccountEvents', () => {
     expect(meRes.status).toBe(200);
     expect(await meRes.json()).toMatchObject({ user_id: 'usr_1', org_id: 'org_acme' });
 
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.prepare(
+      `INSERT INTO orgs (id, name, slug, status, created_at, updated_at)
+       VALUES ('org_acme', 'Acme Co', 'acme', 'active', ?, ?)`,
+    )
+      .bind(now, now)
+      .run();
+
     const appRes = await exports.default.fetch('https://hr.2earl.com/app', {
       headers: { cookie: sessionCookie },
     });
     expect(appRes.status).toBe(200);
-    expect(await appRes.text()).toContain('org_acme');
+    expect(await appRes.text()).toContain('Acme Co');
 
     // OIDC Back-Channel Logout
     const { publicKey, privateKey } = await generateKeyPair('ES256');
@@ -227,5 +238,98 @@ describe('2earl ecosystem auth, IAM & AccountEvents', () => {
       { method: 'DELETE', headers: { authorization: token } },
     );
     expect(delSa.status).toBe(200);
+  });
+
+  it('lists, enrols, and switches organizations in /app UI with CSRF and fail-closed ORGS (WP-13)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.prepare(
+      `INSERT INTO orgs (id, name, slug, status, created_at, updated_at)
+       VALUES ('org_existing', 'Existing Co', 'existing-co', 'active', ?, ?)`,
+    )
+      .bind(now, now)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO console_sessions
+         (id, user_id, sid, area, org_id, aal2_at, csrf_token, created_at, last_seen_at, expires_at)
+       VALUES ('hrs_pick', 'usr_pick', 'sid_1', 'tenant', NULL, NULL, 'csrf_good', ?, ?, ?)`,
+    )
+      .bind(now, now, now + 3600)
+      .run();
+
+    await authzTest.testMemberships([
+      { orgId: 'org_existing', name: 'Existing Co', role: 'owner', team: null },
+      { orgId: 'org_new', name: 'New Co', role: 'owner', team: null },
+      { orgId: 'org_team', name: 'Internal Team', role: 'owner', team: 'hr' },
+    ]);
+
+    const cookie = '__Host-hr_session=hrs_pick';
+    const pickerRes = await exports.default.fetch('https://hr.2earl.com/app', {
+      headers: { cookie },
+    });
+    expect(pickerRes.status).toBe(200);
+    const pickerHtml = await pickerRes.text();
+    expect(pickerHtml).toContain('Existing Co');
+    expect(pickerHtml).toContain('New Co');
+    expect(pickerHtml).not.toContain('Internal Team');
+    expect(pickerHtml).not.toContain('POST /v1/orgs');
+
+    // CSRF rejection
+    const badCsrf = await exports.default.fetch('https://hr.2earl.com/app/orgs/enrol', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        csrf_token: 'wrong',
+        org_id: 'org_new',
+        name: 'New Co',
+        slug: 'new-co',
+      }).toString(),
+    });
+    expect(badCsrf.status).toBe(403);
+
+    // Enrol org_new from /app
+    const enrolRes = await exports.default.fetch('https://hr.2earl.com/app/orgs/enrol', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        csrf_token: 'csrf_good',
+        org_id: 'org_new',
+        name: 'New Co',
+        slug: 'new-co',
+      }).toString(),
+      redirect: 'manual',
+    });
+    expect(enrolRes.status).toBe(302);
+    expect(enrolRes.headers.get('location')).toBe('/app');
+
+    const appAfterEnrol = await exports.default.fetch('https://hr.2earl.com/app', {
+      headers: { cookie },
+    });
+    expect(appAfterEnrol.status).toBe(200);
+    expect(await appAfterEnrol.text()).toContain('New Co');
+
+    // Switch to org_existing
+    const selectRes = await exports.default.fetch('https://hr.2earl.com/app/orgs/select', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        csrf_token: 'csrf_good',
+        org_id: 'org_existing',
+      }).toString(),
+      redirect: 'manual',
+    });
+    expect(selectRes.status).toBe(302);
+
+    const appAfterSelect = await exports.default.fetch('https://hr.2earl.com/app', {
+      headers: { cookie },
+    });
+    expect(appAfterSelect.status).toBe(200);
+    expect(await appAfterSelect.text()).toContain('Existing Co');
+
+    // Fail closed when ORGS is down
+    await authzTest.testSetDown(true);
+    const downRes = await exports.default.fetch('https://hr.2earl.com/app?tab=orgs', {
+      headers: { cookie },
+    });
+    expect(downRes.status).toBe(503);
   });
 });

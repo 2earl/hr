@@ -57,3 +57,15 @@ Each Work Package (WP) is scoped, dependency-ordered, and verified by automated 
   - Exportable monthly attendance, leave, and contractor invoice summaries with zero _riba_/late-fee mechanics.
 - **WP-12: On-Premises / Self-Hosted Packaging** (`planned`, depends on: `WP-01..WP-09`)
   - Adapter layer allowing `src/domain/**` to run outside Cloudflare Workers for institutions requiring on-premises hosting.
+
+---
+
+## Phase 4: Console UI & Ecosystem Polish
+
+- **WP-13: Organization Switcher & Enrolment UI in `/app`** (`done`, depends on: `WP-02, WP-04`)
+  - Files: `src/authz.ts`, `src/routes/app-ui.ts`, `src/i18n.ts`, `vitest.config.ts`, `test/auth-iam.test.ts`
+  - Acceptance criteria:
+    - `GET /app` without an active `org_id` (or with `?tab=orgs`) lists the signed-in user's customer organizations from `login`'s `OrganizationDirectory.membershipsOf` (fail-closed `503` if `ORGS` is unreachable).
+    - `POST /app/orgs/select` switches the session's `org_id` after verifying CSRF and membership + active HR org status.
+    - `POST /app/orgs/enrol` enrols an uninitialized organization via `enrolOrgInLogin`, creates the HR org record, records `org.enrolled` audit log, and activates it in the session.
+    - Bilingual (TR default, EN secondary) with zero string literals in views.

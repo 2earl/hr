@@ -123,8 +123,53 @@ export async function permissionsOf(
   }
 }
 
+export interface CustomerMembership {
+  orgId: string;
+  name: string;
+  role: string;
+  team: string | null;
+}
+
 interface OrgsBinding {
   roleOf(orgId: string, userId: string): Promise<string | null>;
+  membershipsOf?(userId: string): Promise<CustomerMembership[]>;
+}
+
+/**
+ * Lists customer organizations the user belongs to in `login` (excluding internal app teams).
+ * Fails closed with `AuthzUnavailable` if `ORGS` is unreachable.
+ */
+export async function listUserCustomerOrgs(
+  env: Env,
+  userId: string,
+): Promise<CustomerMembership[]> {
+  const bindings = env as unknown as { ORGS?: OrgsBinding };
+  if (!bindings.ORGS) throw new AuthzUnavailable();
+  if (typeof bindings.ORGS.membershipsOf !== 'function') return [];
+  try {
+    const all = await bindings.ORGS.membershipsOf(userId);
+    return all.filter((m) => m.team === null);
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
+/**
+ * Returns the user's active role in `orgId` from `login`, or `null` if not a member.
+ * Fails closed with `AuthzUnavailable` if `ORGS` is unreachable.
+ */
+export async function getUserOrgRole(
+  env: Env,
+  orgId: string,
+  userId: string,
+): Promise<string | null> {
+  const bindings = env as unknown as { ORGS?: OrgsBinding };
+  if (!bindings.ORGS) throw new AuthzUnavailable();
+  try {
+    return await bindings.ORGS.roleOf(orgId, userId);
+  } catch {
+    throw new AuthzUnavailable();
+  }
 }
 
 interface ProvisionBinding {
