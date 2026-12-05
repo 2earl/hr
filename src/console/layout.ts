@@ -49,12 +49,12 @@ export function shell(i: ShellInput, content: string): string {
   const signOut = `<form data-api="/auth/logout" data-redirect="${escHtml(i.signOut.redirect)}" data-error="${escHtml(i.signOut.error)}" style="display:inline"><button class="linklike" type="submit">${escHtml(i.signOut.label)}</button><span role="status"></span></form>`;
   const mark = '<span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
   const orgChip = `<div class="org-chip"><strong>${escHtml(i.org.name)}</strong><a href="/app/org">${escHtml(i.changeOrgLabel)}</a> · <a href="/careers/${escHtml(i.org.slug)}">${escHtml(i.ws.careersPage)}</a></div>`;
-  return `<div class="shell">
+  return `<a class="skip" href="#main">${escHtml(i.ws.skip)}</a><div class="shell">
   <nav class="rail" aria-label="${escHtml(i.brandName)}">
     <a class="brand" href="/">${mark}${escHtml(i.brandName)}</a>
     ${orgChip}
     ${navGroups(i)}
-    <div class="rail-foot"><span class="muted">${escHtml(i.ws.signedInAs)}: <span class="mono">${escHtml(i.userLabel)}</span></span>${signOut}</div>
+    <div class="rail-foot"><span class="muted">${escHtml(i.ws.signedInAs)}: <strong>${escHtml(i.userLabel)}</strong></span>${signOut}</div>
   </nav>
   <div class="main">
     <details class="mobile-menu"><summary><span class="brand">${mark} ${escHtml(i.brandName)}</span><span>${escHtml(i.ws.menu)}</span></summary>

@@ -80,3 +80,16 @@ export const money = (minor: number, currency: string, lang: Lang) =>
     style: 'currency',
     currency,
   }).format(minor / 100);
+
+/** A date as people read it ("5 Ara 2026" / "5 Dec 2026"), from unix seconds or `YYYY-MM-DD`. */
+export function dateText(lang: Lang, v: number | string | null | undefined): string {
+  if (v === null || v === undefined || v === '') return '';
+  const d = typeof v === 'number' ? new Date(v * 1000) : new Date(`${v}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return String(v);
+  return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'tr-TR', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(d);
+}

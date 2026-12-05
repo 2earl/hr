@@ -1153,6 +1153,27 @@ export interface WorkspaceText {
   openings: string;
   answerDue: string;
   auditCols: { date: string; action: string; target: string; actor: string };
+  roles: Record<string, string>;
+  hrOn: string;
+  hrOff: string;
+  chooseLede: string;
+  setupWill: readonly string[];
+  setupAskAdmin: string;
+  you: string;
+  start: {
+    title: string;
+    lede: string;
+    steps: Record<'self' | 'job' | 'publish' | 'team' | 'share' | 'settings', [string, string]>;
+    done: string;
+  };
+  createSelf: string;
+  createSelfLede: string;
+  replyPreview: string;
+  personalNote: string;
+  sendReply: string;
+  editJob: string;
+  blindReview: string;
+  skip: string;
 }
 
 const WORKSPACE_TR: WorkspaceText = {
@@ -1242,6 +1263,46 @@ const WORKSPACE_TR: WorkspaceText = {
   openings: 'İlanlar',
   answerDue: 'Cevap tarihi',
   auditCols: { date: 'Tarih', action: 'İşlem', target: 'Konu', actor: 'Yapan' },
+  roles: { owner: 'Sahip', admin: 'Yönetici', member: 'Üye', auditor: 'Denetçi' },
+  hrOn: 'İK açık',
+  hrOff: 'İK henüz kurulmadı',
+  chooseLede: '2earl Login’deki kurumlarınız. İK’sı açık olanlar önce gelir.',
+  setupWill: [
+    'Kurumunuz için İK kaydı açılır; kimin neyi göreceğine yine 2earl Login karar verir.',
+    'Bayram ve resmî tatil takvimi ile 14 günlük yıllık izin türü hazır gelir.',
+    'Kariyer sayfanız bu adreste açılır; ilan yayımlayana kadar boş görünür.',
+  ],
+  setupAskAdmin:
+    'Bu kurumda İK henüz kurulmadı. Kurmak için kurumun sahibi ya da yöneticisi olmak gerekir; onlardan isteyin ya da başka bir kurum seçin.',
+  you: 'Siz',
+  start: {
+    title: 'Başlarken',
+    lede: 'İK’yı kullanmaya başlamak için birkaç adım. Tamamlananlar işaretlenir.',
+    steps: {
+      self: [
+        'Kendi kaydınızı oluşturun',
+        'Böylece izin isteyebilir, size verilen sözleri görebilirsiniz.',
+      ],
+      job: ['İlk ilanınızı yazın', 'Taslak olarak kaydedilir; yayımlayana kadar kimse görmez.'],
+      publish: ['İlanı yayımlayın', 'Kariyer sayfanızda başvuru formuyla birlikte görünür.'],
+      team: ['Ekibinizi ekleyin', 'Kişileri ekleyin ve 2earl hesaplarına bağlayın.'],
+      share: ['Kariyer sayfanızı paylaşın', 'Adayların başvurduğu sayfa.'],
+      settings: [
+        'Ayarları gözden geçirin',
+        'Adaylara cevap süresi, kör değerlendirme ve saklama süresi.',
+      ],
+    },
+    done: 'Tamamlandı',
+  },
+  createSelf: 'Kendi kaydımı oluştur',
+  createSelfLede:
+    'Bu kurumda sizin için bir İK kaydı yok. Oluşturursanız izin isteyebilir ve size verilen sözleri burada görürsünüz.',
+  replyPreview: 'Adaya gidecek metni görün',
+  personalNote: 'Kişisel bir not ekleyin (isteğe bağlı)',
+  sendReply: 'Gönder',
+  editJob: 'İlanı düzenle',
+  blindReview: 'Kör değerlendirme: ilk aşamalarda adayın adı ve iletişim bilgisi gizlenir',
+  skip: 'İçeriğe geç',
 };
 
 const WORKSPACE_EN: WorkspaceText = {
@@ -1331,8 +1392,181 @@ const WORKSPACE_EN: WorkspaceText = {
   openings: 'Openings',
   answerDue: 'Answer due',
   auditCols: { date: 'Date', action: 'Action', target: 'Subject', actor: 'By' },
+  roles: { owner: 'Owner', admin: 'Admin', member: 'Member', auditor: 'Auditor' },
+  hrOn: 'HR on',
+  hrOff: 'HR not set up yet',
+  chooseLede: 'Your organizations in 2earl Login. Those with HR come first.',
+  setupWill: [
+    'HR is set up for your organization; 2earl Login still decides who sees what.',
+    'The Eid and public holiday calendar and a 14-day annual leave type come ready.',
+    'Your careers page opens at this address; it stays empty until you publish an opening.',
+  ],
+  setupAskAdmin:
+    'HR isn’t set up for this organization yet. Its owner or an admin can set it up; ask them, or choose another organization.',
+  you: 'You',
+  start: {
+    title: 'Getting started',
+    lede: 'A few steps to start using HR. Finished ones are ticked.',
+    steps: {
+      self: [
+        'Create your own record',
+        'So you can request leave and see the promises made to you.',
+      ],
+      job: ['Write your first opening', 'Saved as a draft; nobody sees it until you publish.'],
+      publish: ['Publish the opening', 'It appears on your careers page with an application form.'],
+      team: ['Add your team', 'Add people and link their 2earl accounts.'],
+      share: ['Share your careers page', 'Where candidates apply.'],
+      settings: [
+        'Review the settings',
+        'Answer deadline for candidates, blind review and retention.',
+      ],
+    },
+    done: 'Done',
+  },
+  createSelf: 'Create my record',
+  createSelfLede:
+    'You have no HR record in this organization. Create one to request leave and see the promises made to you here.',
+  replyPreview: 'See what the candidate will receive',
+  personalNote: 'Add a personal note (optional)',
+  sendReply: 'Send',
+  editJob: 'Edit the opening',
+  blindReview: 'Blind review: names and contacts hidden in the first stages',
+  skip: 'Skip to content',
 };
 
 export function workspaceText(lang: Lang): WorkspaceText {
   return lang === 'en' ? WORKSPACE_EN : WORKSPACE_TR;
+}
+
+/**
+ * What a form says while it sends, after it succeeds, and when the API refuses (by error code,
+ * with the field the message belongs beside). Read by `/assets/forms.js` from the page.
+ */
+export interface UiMessages {
+  sending: string;
+  saved: string;
+  failed: string;
+  offline: string;
+  errors: Record<string, [string, ...string[]]>;
+}
+
+const UI_TR: UiMessages = {
+  sending: 'Gönderiliyor…',
+  saved: 'Kaydedildi.',
+  failed: 'Olmadı. Lütfen tekrar deneyin.',
+  offline: 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
+  errors: {
+    invalid_name: ['Ad 2 ile 120 karakter arasında olmalı.', 'full_name', 'name'],
+    invalid_email: ['Geçerli bir e-posta adresi yazın.', 'email'],
+    invalid_start_date: ['Başlangıç tarihini seçin.', 'start_date'],
+    invalid_dates: ['Bitiş tarihi başlangıçtan önce olamaz.', 'end_date', 'start_date'],
+    invalid_days: ['Bu tarihler arasında iş günü yok (hafta sonu ya da tatil).', 'end_date'],
+    invalid_date: ['Tarihi seçin.', 'date'],
+    invalid_title: ['Pozisyon adı 2 ile 140 karakter arasında olmalı.', 'title'],
+    invalid_department: ['Birim 2 ile 80 karakter arasında olmalı.', 'department'],
+    invalid_location: ['Konum 2 ile 120 karakter arasında olmalı.', 'location'],
+    invalid_description: ['Açıklama en az 10 karakter olmalı.', 'description'],
+    invalid_slug: ['Adres yalnızca küçük harf, rakam ve tire içerebilir.', 'slug'],
+    invalid_annual_days: ['Gün sayısı 0 ile 365 arasında olmalı.', 'annual_days'],
+    invalid_monthly_amount: ['Tutarı en fazla iki ondalıkla yazın.', 'monthly_amount'],
+    invalid_payment_day: ['Ödeme günü 1 ile 28 arasında olmalı.', 'payment_day'],
+    invalid_effective_from: ['Geçerlilik tarihini seçin.', 'effective_from'],
+    invalid_score: ['Puan 1 ile 5 arasında olmalı.', 'score'],
+    invalid_period: ['Dönemi yazın (ör. 2026-H2).', 'period'],
+    invalid_quwwah_growth: ['Bu alan en az 5 karakter olmalı.', 'quwwah_growth'],
+    invalid_amanah_stewardship: ['Bu alan en az 5 karakter olmalı.', 'amanah_stewardship'],
+    invalid_role_stewardship: ['Bu alan en az 5 karakter olmalı.', 'role_stewardship'],
+    invalid_working_norms: ['Bu alan en az 5 karakter olmalı.', 'working_norms'],
+    invalid_org_commitments: ['Bu alan en az 5 karakter olmalı.', 'org_commitments'],
+    invalid_org_kept_promises: ['Bir seçenek işaretleyin.', 'org_kept_promises'],
+    consent_required: ['Devam etmek için onay kutusunu işaretleyin.', 'consent'],
+    too_many_applications: [
+      'Kısa sürede çok fazla başvuru gönderildi. Bir saat sonra tekrar deneyin.',
+    ],
+    user_already_linked: ['Bu 2earl hesabı başka bir kişiye bağlı.', 'user_id'],
+    invalid_manager: ['Yönetici bu kurumdan biri olmalı ve kişinin kendisi olamaz.', 'manager_id'],
+    person_already_exists: ['Bu e-posta adresiyle bir kişi zaten var.', 'email'],
+    org_already_exists: ['Bu kurum ya da kariyer sayfası adresi zaten kullanılıyor.', 'slug'],
+    not_org_admin: ['İK’yı yalnızca kurumun sahibi ya da yöneticisi kurabilir.'],
+    org_not_customer: ['Bu kurum için İK açılamıyor.'],
+    hr_suspended: ['Bu kurumda İK askıya alınmış.'],
+    step_up_required: ['Bunun için iki adımlı doğrulamayla yeniden giriş yapın.'],
+    forbidden: ['Bunu yapma yetkiniz yok.'],
+    own_leave: ['Kendi izninizi siz onaylayamazsınız.'],
+    not_their_manager: ['Bu izne kişinin yöneticisi ya da İK karar verir.'],
+    not_your_leave: ['Yalnızca kendi izninizi isteyebilir ya da geri çekebilirsiniz.'],
+    own_ledger: ['Kendiniz için kayıt yazamazsınız.'],
+    not_this_party: ['Bunu kişinin kendisi yapar.'],
+    not_ready_to_hire: ['İşe alım görüşme ya da teklif aşamasından sonra yapılır.'],
+    invalid_stage_transition: ['Aday bu aşamaya buradan geçemez.'],
+    leave_request_not_pending: ['Bu talep artık beklemede değil.'],
+    leave_request_already_decided: ['Bu talebe zaten karar verilmiş.'],
+    policy_not_found: ['İzin türünü seçin.', 'policy_id'],
+    auth_unavailable: ['2earl Login şu anda yanıt vermiyor. Birazdan tekrar deneyin.'],
+    invalid_csrf: ['Oturumunuz yenilendi. Sayfayı yenileyip tekrar deneyin.'],
+    unauthorized: ['Oturumunuz kapanmış. Yeniden giriş yapın.'],
+  },
+};
+
+const UI_EN: UiMessages = {
+  sending: 'Sending…',
+  saved: 'Saved.',
+  failed: 'That didn’t work. Please try again.',
+  offline: 'The server couldn’t be reached. Check your connection and try again.',
+  errors: {
+    invalid_name: ['The name must be 2 to 120 characters.', 'full_name', 'name'],
+    invalid_email: ['Enter a valid email address.', 'email'],
+    invalid_start_date: ['Choose the start date.', 'start_date'],
+    invalid_dates: ['The end date can’t be before the start.', 'end_date', 'start_date'],
+    invalid_days: [
+      'There are no working days between these dates (weekend or holiday).',
+      'end_date',
+    ],
+    invalid_date: ['Choose the date.', 'date'],
+    invalid_title: ['The role title must be 2 to 140 characters.', 'title'],
+    invalid_department: ['The department must be 2 to 80 characters.', 'department'],
+    invalid_location: ['The location must be 2 to 120 characters.', 'location'],
+    invalid_description: ['The description must be at least 10 characters.', 'description'],
+    invalid_slug: ['Use only lowercase letters, digits and dashes.', 'slug'],
+    invalid_annual_days: ['Days must be between 0 and 365.', 'annual_days'],
+    invalid_monthly_amount: ['Write the amount with at most two decimals.', 'monthly_amount'],
+    invalid_payment_day: ['The payment day must be between 1 and 28.', 'payment_day'],
+    invalid_effective_from: ['Choose the date it takes effect.', 'effective_from'],
+    invalid_score: ['The score must be between 1 and 5.', 'score'],
+    invalid_period: ['Write the period (e.g. 2026-H2).', 'period'],
+    invalid_quwwah_growth: ['This needs at least 5 characters.', 'quwwah_growth'],
+    invalid_amanah_stewardship: ['This needs at least 5 characters.', 'amanah_stewardship'],
+    invalid_role_stewardship: ['This needs at least 5 characters.', 'role_stewardship'],
+    invalid_working_norms: ['This needs at least 5 characters.', 'working_norms'],
+    invalid_org_commitments: ['This needs at least 5 characters.', 'org_commitments'],
+    invalid_org_kept_promises: ['Choose one.', 'org_kept_promises'],
+    consent_required: ['Tick the consent box to continue.', 'consent'],
+    too_many_applications: ['Too many applications in a short time. Try again in an hour.'],
+    user_already_linked: ['This 2earl account is linked to someone else.', 'user_id'],
+    invalid_manager: ['The manager must be someone else in this organization.', 'manager_id'],
+    person_already_exists: ['Someone with this email already exists.', 'email'],
+    org_already_exists: ['This organization or careers address is already in use.', 'slug'],
+    not_org_admin: ['Only the organization’s owner or admin can set HR up.'],
+    org_not_customer: ['HR can’t be set up for this organization.'],
+    hr_suspended: ['HR is suspended for this organization.'],
+    step_up_required: ['Sign in again with a second factor for this.'],
+    forbidden: ['You’re not allowed to do this.'],
+    own_leave: ['You can’t approve your own leave.'],
+    not_their_manager: ['This leave is decided by the person’s manager or HR.'],
+    not_your_leave: ['You can only request or withdraw your own leave.'],
+    own_ledger: ['You can’t write a record about yourself.'],
+    not_this_party: ['Only the person themself can do this.'],
+    not_ready_to_hire: ['Hiring comes after an interview or an offer.'],
+    invalid_stage_transition: ['The candidate can’t move to that stage from here.'],
+    leave_request_not_pending: ['This request is no longer pending.'],
+    leave_request_already_decided: ['This request has already been decided.'],
+    policy_not_found: ['Choose the leave type.', 'policy_id'],
+    auth_unavailable: ['2earl Login isn’t answering. Try again shortly.'],
+    invalid_csrf: ['Your session was renewed. Reload the page and try again.'],
+    unauthorized: ['Your session has ended. Sign in again.'],
+  },
+};
+
+export function uiMessages(lang: Lang): UiMessages {
+  return lang === 'en' ? UI_EN : UI_TR;
 }

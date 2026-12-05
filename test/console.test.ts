@@ -134,7 +134,7 @@ describe('/app console', () => {
     expect(html).toContain('Uyum sürecinde');
     // The admin has no HR record of their own.
     const mine = await (await open(await session('usr_admin', 'ses_3'), '?tab=me')).text();
-    expect(mine).toContain('İK kaydınız henüz bu hesaba bağlanmamış');
+    expect(mine).toContain('Kendi kaydımı oluştur');
   });
 
   it('speaks English when asked', async () => {
