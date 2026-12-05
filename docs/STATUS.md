@@ -23,6 +23,7 @@
 
 ## Notes for the next session
 
+- **2026-12-05, sign-in fix outside the work packages:** "Sign in with 2earl Login" on the home page names no organization, so every sign-in from there ended on "This session isn’t tied to an organization". `/app` now asks login's `OrganizationDirectory.membershipsOf`: one organization opens directly, several get a chooser (`GET`/`POST /app/org`, session CSRF token, membership checked with `roleOf`), none get a link to make one in login; login unreachable → 503. The console header links to the chooser. Tests: `test/console.test.ts`.
 - **2026-12-05, deploys:** every merge to `main` deploys by itself once `ci` passes (`deploy.yml`, `workflow_run`). A short-lived change (#2) made deploys manual-only; it was reverted the same day because merges then stopped reaching production. Approval before production comes from a required reviewer on the `production` environment, not from the workflow.
 - **2026-12-05, WP-13:** before it, every organization member (login's default `hr:viewer` holds `hr:people.read`) could read anyone's private _Naseehah_ reviews and check-ins, export anyone's record, and acknowledge a covenant or write a reflection in someone else's name. Tests: `test/trust-ledger.test.ts`.
 - **2026-12-05, WP-16–19:** before them, `/` was a sign-in card, `/careers/:slug` listed openings with no way to apply, any member could file or withdraw leave for anyone (`hr:viewer` holds `hr:leave.write`), and approvers could approve their own leave. Tests: `test/product.test.ts`.

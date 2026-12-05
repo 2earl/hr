@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { systemClock } from '../adapters/system';
-import { holds, isOrgMember } from '../authz';
+import { holds, isOrgMember, organizationsOf } from '../authz';
 import { escHtml, renderPage } from '../brand';
 import type { HrPermission } from '../domain/authz-manifest';
 import { ASYMMETRIC_PROMPTS } from '../domain/firasah';
@@ -71,6 +71,83 @@ function notice(lang: Lang, title: string, message: string): string {
   return page(lang, title, `<section class="card"><p>${escHtml(message)}</p></section>`);
 }
 
+/** Which organization to open: one form per organization, posting to `/app/org`. */
+function chooser(
+  lang: Lang,
+  title: string,
+  text: ConsoleText,
+  orgs: { orgId: string; name: string }[],
+  csrf: string,
+): string {
+  const rows = orgs
+    .map(
+      (o) =>
+        `<form method="post" action="/app/org" class="card" style="display:flex;justify-content:space-between;align-items:center;gap:1rem">` +
+        `<strong>${escHtml(o.name)}</strong>` +
+        `<input type="hidden" name="org" value="${escHtml(o.orgId)}" />` +
+        `<input type="hidden" name="csrf" value="${escHtml(csrf)}" />` +
+        `<button class="btn" type="submit">${escHtml(text.open)}</button></form>`,
+    )
+    .join('');
+  return page(lang, title, `<h1>${escHtml(text.chooseOrg)}</h1>${rows}`);
+}
+
+async function consoleSession(
+  c: { env: Env; req: { header(name: string): string | undefined } },
+  sessionId: string | undefined,
+) {
+  if (!sessionId) return null;
+  return c.env.DB.prepare(
+    'SELECT id, user_id, org_id, aal2_at, csrf_token, expires_at FROM console_sessions WHERE id = ? AND expires_at > ?',
+  )
+    .bind(sessionId, systemClock.now())
+    .first<SessionRow>();
+}
+
+// The chooser again, to switch to another organization.
+appUiRoutes.get('/app/org', async (c) => {
+  const session = await consoleSession(c, getCookie(c, 'hr_session', 'host'));
+  if (!session) return c.redirect('/auth/login?next=/app', 302);
+  const lang = pickLang(c.req.query('lang') ?? c.req.header('accept-language'));
+  const dict = t(lang);
+  const text = consoleText(lang);
+  c.header('cache-control', 'no-store');
+  let orgs: { orgId: string; name: string }[];
+  try {
+    orgs = await organizationsOf(c.env, session.user_id);
+  } catch {
+    return c.html(notice(lang, dict.brandName, text.authUnavailable), 503);
+  }
+  if (orgs.length === 0) return c.redirect('/app', 303);
+  return c.html(chooser(lang, dict.brandName, text, orgs, session.csrf_token));
+});
+
+// Opens the chosen organization: the session's CSRF token, and membership checked with login.
+appUiRoutes.post('/app/org', async (c) => {
+  const session = await consoleSession(c, getCookie(c, 'hr_session', 'host'));
+  if (!session) return c.redirect('/auth/login?next=/app', 302);
+  const form = await c.req.formData();
+  const org = form.get('org');
+  const csrf = form.get('csrf');
+  if (typeof csrf !== 'string' || csrf !== session.csrf_token) return c.text('forbidden', 403);
+  if (typeof org !== 'string' || !/^org_[A-Za-z0-9_-]{1,60}$/.test(org)) {
+    return c.text('bad request', 400);
+  }
+  const lang = pickLang(c.req.header('accept-language'));
+  const text = consoleText(lang);
+  let member: boolean;
+  try {
+    member = await isOrgMember(c.env, org, session.user_id);
+  } catch {
+    return c.html(notice(lang, t(lang).brandName, text.authUnavailable), 503);
+  }
+  if (!member) return c.html(notice(lang, t(lang).brandName, text.notMember), 403);
+  await c.env.DB.prepare('UPDATE console_sessions SET org_id = ? WHERE id = ?')
+    .bind(org, session.id)
+    .run();
+  return c.redirect('/app', 303);
+});
+
 appUiRoutes.get('/app', async (c) => {
   const sessionId = getCookie(c, 'hr_session', 'host');
   if (!sessionId) return c.redirect('/auth/login?next=/app', 302);
@@ -87,10 +164,35 @@ appUiRoutes.get('/app', async (c) => {
   const lang = pickLang(queryLang ?? c.req.header('accept-language'));
   const dict = t(lang);
   const text = consoleText(lang);
-  const orgId = session.org_id;
+  let orgId = session.org_id;
   c.header('cache-control', 'no-store');
 
-  if (!orgId) return c.html(notice(lang, dict.brandName, text.noOrg));
+  // A sign-in that named no organization (the button on the home page): the one the person is
+  // in is opened; with several they choose; with none they're told where to make one.
+  if (!orgId) {
+    let orgs: { orgId: string; name: string }[];
+    try {
+      orgs = await organizationsOf(c.env, session.user_id);
+    } catch {
+      return c.html(notice(lang, dict.brandName, text.authUnavailable), 503);
+    }
+    if (orgs.length === 0) {
+      return c.html(
+        page(
+          lang,
+          dict.brandName,
+          `<section class="card"><p>${escHtml(text.noOrgYet)}</p><p><a href="${escHtml(`${c.env.LOGIN_ORIGIN}/account/orgs`)}">${escHtml(text.createOrg)}</a></p></section>`,
+        ),
+      );
+    }
+    if (orgs.length > 1)
+      return c.html(chooser(lang, dict.brandName, text, orgs, session.csrf_token));
+    orgId = orgs[0]?.orgId ?? null;
+    if (!orgId) return c.html(notice(lang, dict.brandName, text.noOrg));
+    await c.env.DB.prepare('UPDATE console_sessions SET org_id = ? WHERE id = ?')
+      .bind(orgId, session.id)
+      .run();
+  }
 
   const auth = {
     subject: { type: 'user' as const, id: session.user_id },
@@ -165,7 +267,7 @@ appUiRoutes.get('/app', async (c) => {
       </nav>
       <header style="margin:1.5rem 0">
         <h1>${escHtml(org.name)}</h1>
-        <p class="muted">${escHtml(dict.brandName)} · <a href="/careers/${escHtml(org.slug)}">/careers/${escHtml(org.slug)}</a></p>
+        <p class="muted">${escHtml(dict.brandName)} · <a href="/careers/${escHtml(org.slug)}">/careers/${escHtml(org.slug)}</a> · <a href="/app/org">${escHtml(text.changeOrg)}</a></p>
         <nav style="margin-top:1rem" aria-label="${escHtml(dict.brandName)}">${nav}</nav>
       </header>
       ${contentHtml}`,

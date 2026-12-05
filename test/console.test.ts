@@ -7,6 +7,9 @@ const login = env.AUTHZ as unknown as {
   testSetDown(v: boolean): Promise<void>;
   testOrgRole(role: string | null): Promise<void>;
   testDeny(action: string): Promise<void>;
+  testMemberships(
+    list: { orgId: string; name: string; role: string; team: string | null }[],
+  ): Promise<void>;
 };
 
 const ORG = 'org_console';
@@ -158,5 +161,74 @@ describe('/app console', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/javascript');
     expect(await res.text()).toContain('x-csrf-token');
+  });
+});
+
+describe('/app without an organization in the sign-in', () => {
+  async function bare(userId: string): Promise<string> {
+    await env.DB.prepare(
+      `INSERT INTO console_sessions (id, user_id, area, org_id, aal2_at, csrf_token, created_at, last_seen_at, expires_at)
+       VALUES (?, ?, 'tenant', NULL, NULL, 'csrf_ok', 0, 0, 4102444800)`,
+    )
+      .bind(`ses_${userId}`, userId)
+      .run();
+    return `__Host-hr_session=ses_${userId}`;
+  }
+  const choose = (cookie: string, org: string, csrf = 'csrf_ok') =>
+    exports.default.fetch('https://hr.2earl.com/app/org', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ org, csrf }),
+      redirect: 'manual',
+    });
+  const orgOf = async (userId: string) =>
+    (
+      await env.DB.prepare('SELECT org_id FROM console_sessions WHERE id = ?')
+        .bind(`ses_${userId}`)
+        .first<{ org_id: string | null }>()
+    )?.org_id ?? null;
+
+  beforeEach(async () => {
+    await login.testReset();
+    await env.DB.exec('DELETE FROM console_sessions;');
+  });
+
+  it('opens the one organization the person is in', async () => {
+    await login.testMemberships([{ orgId: ORG, name: 'Konsol A.Ş.', role: 'admin', team: null }]);
+    const cookie = await bare('usr_solo');
+    const res = await open(cookie);
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain('bağlı değil');
+    expect(await orgOf('usr_solo')).toBe(ORG);
+  });
+
+  it('lets someone in several choose, checking the token and the membership', async () => {
+    await login.testMemberships([
+      { orgId: ORG, name: 'Konsol A.Ş.', role: 'admin', team: null },
+      { orgId: 'org_other', name: 'Öteki Ltd.', role: 'member', team: null },
+    ]);
+    const cookie = await bare('usr_many');
+    const page = await (await open(cookie)).text();
+    expect(page).toContain('Hangi kurumu açmak istiyorsunuz?');
+    expect(page).toContain('Öteki Ltd.');
+    expect(await orgOf('usr_many')).toBeNull();
+
+    expect((await choose(cookie, 'org_other', 'wrong')).status).toBe(403);
+    await login.testOrgRole(null);
+    expect((await choose(cookie, 'org_other')).status).toBe(403);
+    await login.testOrgRole('member');
+    const chosen = await choose(cookie, 'org_other');
+    expect(chosen.status).toBe(303);
+    expect(chosen.headers.get('location')).toBe('/app');
+    expect(await orgOf('usr_many')).toBe('org_other');
+  });
+
+  it('tells someone in none where to make one, and fails closed when login is down', async () => {
+    const cookie = await bare('usr_none');
+    const page = await (await open(cookie)).text();
+    expect(page).toContain('Henüz bir kurumun üyesi değilsiniz');
+    expect(page).toContain('https://login.2earl.com/account/orgs');
+    await login.testSetDown(true);
+    expect((await open(cookie)).status).toBe(503);
   });
 });

@@ -125,6 +125,9 @@ export async function permissionsOf(
 
 interface OrgsBinding {
   roleOf(orgId: string, userId: string): Promise<string | null>;
+  membershipsOf(
+    userId: string,
+  ): Promise<{ orgId: string; name: string; role: string; team: string | null }[]>;
 }
 
 interface ProvisionBinding {
@@ -235,6 +238,23 @@ export async function holds(
  * Whether the user is a member of the organization in login (any role). Throws
  * `AuthzUnavailable` when login can't be asked.
  */
+/**
+ * The active organizations the account belongs to, from login (read live). For the console when
+ * the sign-in named none. Fails closed: unreachable → `AuthzUnavailable`.
+ */
+export async function organizationsOf(
+  env: Env,
+  userId: string,
+): Promise<{ orgId: string; name: string }[]> {
+  const orgs = (env as unknown as { ORGS?: OrgsBinding }).ORGS;
+  if (!orgs) throw new AuthzUnavailable();
+  try {
+    return (await orgs.membershipsOf(userId)).map((m) => ({ orgId: m.orgId, name: m.name }));
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
 export async function isOrgMember(env: Env, orgId: string, userId: string): Promise<boolean> {
   const orgs = (env as unknown as { ORGS?: OrgsBinding }).ORGS;
   if (!orgs) throw new AuthzUnavailable();
