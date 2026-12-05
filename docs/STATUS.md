@@ -34,9 +34,12 @@
 | WP-37 | Leaving With Dignity                                     | `done` | Last day, leaving tasks, final pay + unused leave, certificate.        |
 | WP-38 | The Weekday Email                                        | `done` | What each person owes today; opt-out on Kaydım (migration 0016).       |
 | WP-39 | Full Organization Export                                 | `done` | `GET /v1/orgs/:org/export`, strong sign-in, audited.                   |
+| WP-40 | Hiring Managers by Name                                  | `done` | Validated person; board and morning email.                             |
+| WP-41 | Public Answer Track Record                               | `done` | Opt-in, ≥5 settled applications (migration 0017).                      |
 
 ## Notes for the next session
 
+- **2026-12-05, WP-40–41:** `hiring_manager_id` is validated against `people` on create and PATCH; the public track record is `src/promise.ts` (180 days, at least 5 settled) behind `orgs.publish_promises`. Tests: `test/public-promises.test.ts`.
 - **2026-12-05, WP-37–39:** leaving (`POST`/`DELETE /people/:id/offboarding`, `/app/people/:id/certificate`, `src/domain/offboarding.ts`); the weekday email (`src/domain/digest.ts`, cron `17 6 * * 1-5`, `sendDailyDigests` in `src/upkeep.ts`); full export (`GET /v1/orgs/:org/export`). Tests: `test/leaving-digest.test.ts`.
 - **2026-12-05, WP-33–36 (decisions in `docs/DECISIONS.md`):** payroll on the 30-day basis; email through Cloudflare Email Service (`MAILER`, noreply@2earl.com, as login); `/form` for script-free forms; `/privacy`; daily cron `17 3 * * *` (`src/upkeep.ts`). Tests: `test/payroll.test.ts`, `test/mail-and-forms.test.ts`.
 - **2026-12-05, WP-30–32 (Hikmat Assist, `docs/AI.md`):** AI drafts only, off per organization until an admin turns it on (Settings, strong sign-in). Needs the `ANTHROPIC_API_KEY` secret on the `production` environment; deploys hand it to the Worker. The first-party Claude API processes in the USA (no EU inference option as of 2026-12): a GDPR/KVKK third-country transfer the privacy notice must name; Bedrock/Vertex EU is the route to EU-only processing. Tests: `test/ai.test.ts`.

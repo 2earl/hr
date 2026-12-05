@@ -11,7 +11,8 @@ import type { OrgRecord } from '../domain/types';
 import { type AppEnv, problem, readJson } from '../http';
 import { withinLimit } from '../rate-limit';
 import { dateText } from '../console/forms';
-import { mailText, statusText, t } from '../i18n';
+import { type Dictionary, type Lang, mailText, statusText, t, workspaceText } from '../i18n';
+import { type PublicPromise, publicPromise } from '../promise';
 import { sendMail } from '../mail';
 import { resolveLang } from '../lang';
 
@@ -34,6 +35,21 @@ interface PublicJobRow {
   requirements: string;
   values_prompt: string;
   published_at: number | null;
+}
+
+/** The answer track record under the promise, when the organization publishes it (WP-41). */
+function trackRecordHtml(
+  dict: Dictionary,
+  lang: Lang,
+  slaDays: number,
+  record: PublicPromise | null,
+): string {
+  if (!record) return '';
+  const median =
+    record.medianDays === null
+      ? ''
+      : ` ${dict.trackRecordMedian(workspaceText(lang).report.days(record.medianDays))}`;
+  return `<p class="muted">${escHtml(dict.trackRecord(record.percent, slaDays, record.settled, record.windowDays) + median)}</p>`;
 }
 
 async function resolveOrg(db: D1Database, orgKey: string): Promise<OrgRecord | null> {
@@ -332,6 +348,7 @@ publicRoutes.get('/careers/:orgKey', async (c) => {
         <h1>${escHtml(org.name)} — ${escHtml(dict.careersTitle)}</h1>
         <p class="lead">${escHtml(dict.careersSubtitle)}</p>
         <p class="notice">${escHtml(dict.responseWithin(org.response_sla_days))}</p>
+        ${trackRecordHtml(dict, lang, org.response_sla_days, await publicPromise(c.env.DB, org, systemClock.now()))}
       </header>
       ${filters}
       ${jobsHtml}`,
@@ -499,6 +516,7 @@ publicRoutes.get('/careers/:orgKey/:jobKey', async (c) => {
     </section>
     <section class="card" id="apply"><h2 style="margin-top:0;font-size:1.1rem">${escHtml(dict.applyHeading)}</h2>
       <p class="notice">${escHtml(dict.responseWithin(org.response_sla_days))}</p>
+      ${trackRecordHtml(dict, lang, org.response_sla_days, await publicPromise(c.env.DB, org, systemClock.now()))}
       ${applyForm(org, job, dict, statusText(lang).linkLabel)}
     </section>
     <p class="muted">${escHtml(dict.copyLink)}: <a href="${escHtml(url)}">${escHtml(url)}</a></p>`;

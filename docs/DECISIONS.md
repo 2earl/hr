@@ -56,3 +56,9 @@ revisited; the code and tests name the rule.
 - On by default for everyone with a linked account; one switch on Kaydım. Sent at 06:17 UTC
   (09:17 Türkiye), Monday–Friday, only when something is owed. Lists promises, never scores; never
   the reason for a leave request.
+
+## 2026-12-05 — Public track record (WP-41)
+
+- Opt-in per organization, not default: publishing performance is the organization's choice.
+  Shown only from five settled applications in 180 days so no single candidate's case can be read
+  out of it. The wording avoids Turkish case suffixes after a percentage ("oran: %60").
