@@ -40,3 +40,19 @@ revisited; the code and tests name the rule.
 
 - Archived applications are erased automatically, daily, after the organization's retention
   period (default 365 days), with their messages, reviews and observations.
+
+## 2026-12-05 — Leaving (WP-37)
+
+- The reason is a category only (resignation, end of contract, mutual agreement, dismissal,
+  retirement, other); no free text, so no judgment is written into a record that outlives the
+  relationship. The certificate of employment says nothing about the reason or performance.
+- Payroll pays to the last day (calendar days; 30 if the person stays to the month's end) and, in
+  that month, the unused annual leave of the leaving year at a thirtieth per day (md. 59).
+  Severance and notice pay (kıdem/ihbar) stay a task for the accountant: they depend on contract
+  history HR doesn't hold.
+
+## 2026-12-05 — The weekday email (WP-38)
+
+- On by default for everyone with a linked account; one switch on Kaydım. Sent at 06:17 UTC
+  (09:17 Türkiye), Monday–Friday, only when something is owed. Lists promises, never scores; never
+  the reason for a leave request.

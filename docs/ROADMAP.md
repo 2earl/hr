@@ -123,3 +123,9 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
 - **WP-34: Email That Reaches People** (`done`) — Cloudflare Email Service from noreply@2earl.com: the candidate's receipt with their status link, every reply, the manager on a leave request, the person on the decision.
 - **WP-35: Forms Without JavaScript** (`done`) — every API form also posts to `/form`, which rebuilds the JSON request, asks the same API (CSRF and permissions unchanged), asks first where the script would, and answers with a note, a link or a draft.
 - **WP-36: Privacy Notice and Daily Upkeep** (`done`) — `/privacy` (KVKK aydınlatma, GDPR Art. 13–14) in both languages, linked from public pages and the consent box; a daily cron erases archived applications past retention and expired sessions.
+
+## Phase 11: Endings and Everyday Promises (2026-12-05)
+
+- **WP-37: Leaving With Dignity** (`done`) — a last day and a reason category (no free text), leaving tasks (exit shura, handover, access, final pay with unused leave, SGK notice, certificate), payroll to the last day plus unused annual leave (İş K. md. 59), the record closing after the last day, and a printable certificate of employment (md. 28).
+- **WP-38: The Weekday Email** (`done`) — 09:17 in Türkiye on weekdays, one email per person listing what they owe others that day (late candidate answers, leave to decide, check-ins due, covenants to accept); nothing owed, nothing sent; the person's own switch on Kaydım.
+- **WP-39: Full Organization Export** (`done`) — every record as one JSON file for admins after a strong sign-in, secrets left out, audited.

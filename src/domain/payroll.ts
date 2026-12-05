@@ -147,6 +147,9 @@ export interface PayrollPersonSummary {
   unpaid_leave_days: number;
   /** Days paid on the 30-day basis (30 for a full month). */
   payable_days: number;
+  /** Unused annual leave paid out in the leaving month (included in the net). */
+  leave_payout_days: number;
+  leave_payout_minor: number;
   payment_day: number;
   /** Zero riba / compounding penalties by design. */
   riba_or_late_fee: 0;
@@ -174,14 +177,24 @@ function addDay(iso: string): string {
  *   "eksik gün"), never below zero.
  * - A raise or a new term during the month applies from its effective day: the payable days are
  *   shared out over the days each term was in force. Days before the first term are not paid.
+ * - Someone leaving is paid to their last day (calendar days; 30 when they stay to the month's
+ *   end), and in that month their unused annual leave at a thirtieth per day (md. 59).
  * Amounts are integer minor units; the month is rounded once, to the nearest minor unit.
  */
 export function buildMonthlyPayrollSummary(input: {
   month: string;
-  people: { id: string; full_name: string; employment_type: string; start_date?: string }[];
+  people: {
+    id: string;
+    full_name: string;
+    employment_type: string;
+    start_date?: string;
+    end_date?: string | null;
+  }[];
   terms: CompensationTerm[];
   approvedLeaves: ApprovedLeave[];
   holidayDates?: ReadonlySet<string>;
+  /** Unused annual leave days, paid out in the month of the last day (İş Kanunu md. 59). */
+  unusedAnnualLeave?: ReadonlyMap<string, number>;
 }): {
   month: string;
   entries: PayrollPersonSummary[];
@@ -235,10 +248,17 @@ export function buildMonthlyPayrollSummary(input: {
     if (p.start_date && p.start_date > from) from = p.start_date;
     if (firstTerm > from) from = firstTerm;
     if (from > bounds.last) continue;
-    const employedDays = from === bounds.first ? 30 : Math.min(30, calendarDays(from, bounds.last));
+    const to = p.end_date && p.end_date < bounds.last ? p.end_date : bounds.last;
+    if (to < from) continue;
+    const employedDays =
+      to === bounds.last
+        ? from === bounds.first
+          ? 30
+          : Math.min(30, calendarDays(from, bounds.last))
+        : Math.min(30, calendarDays(from, to));
     const unpaid = unpaidDaysByPerson.get(p.id) ?? new Set<string>();
     let unpaidDays = 0;
-    for (const d of unpaid) if (d >= from) unpaidDays += 1;
+    for (const d of unpaid) if (d >= from && d <= to) unpaidDays += 1;
     const payable = Math.max(0, employedDays - unpaidDays);
 
     // Share the payable days over the calendar days actually paid, at each day's term.
@@ -246,7 +266,7 @@ export function buildMonthlyPayrollSummary(input: {
     if (!monthEndTerm) continue;
     let numerator = 0;
     let paidCalendarDays = 0;
-    for (let d = from; d <= bounds.last; d = addDay(d)) {
+    for (let d = from; d <= to; d = addDay(d)) {
       if (unpaid.has(d)) continue;
       const t = termOn(list, d);
       const amount =
@@ -257,8 +277,13 @@ export function buildMonthlyPayrollSummary(input: {
       paidCalendarDays += 1;
     }
     const base = monthEndTerm.monthly_amount_minor;
+    const leaving = Boolean(p.end_date && p.end_date >= bounds.first && p.end_date <= bounds.last);
+    const payoutDays = leaving ? Math.max(0, input.unusedAnnualLeave?.get(p.id) ?? 0) : 0;
+    const lastTerm = termOn(list, to) ?? monthEndTerm;
+    const leavePayout = Math.round((lastTerm.monthly_amount_minor * payoutDays) / 30);
     const net =
-      paidCalendarDays === 0 ? 0 : Math.round((numerator * payable) / (paidCalendarDays * 30));
+      (paidCalendarDays === 0 ? 0 : Math.round((numerator * payable) / (paidCalendarDays * 30))) +
+      leavePayout;
     const paidDays = paidByPerson.get(p.id) ?? 0;
     const term = monthEndTerm;
     const payableDays = payable;
@@ -275,6 +300,8 @@ export function buildMonthlyPayrollSummary(input: {
       paid_leave_days: paidDays,
       unpaid_leave_days: unpaidDays,
       payable_days: payableDays,
+      leave_payout_days: payoutDays,
+      leave_payout_minor: leavePayout,
       payment_day: term.payment_day,
       riba_or_late_fee: 0,
     });

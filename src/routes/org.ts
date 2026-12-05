@@ -438,12 +438,13 @@ orgRoutes.post(
 /** The month's payroll summary for an organization (WP-11, WP-14). */
 export async function loadPayrollSummary(db: D1Database, orgId: string, month: string) {
   const bounds = monthBounds(month);
-  const [peopleRes, termsRes, leavesRes, holidaysRes] = await db.batch([
+  const [peopleRes, termsRes, leavesRes, holidaysRes, unusedRes] = await db.batch([
     db
       .prepare(
-        "SELECT id, full_name, employment_type, start_date FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name ASC",
+        `SELECT id, full_name, employment_type, start_date, end_date FROM people
+         WHERE org_id = ? AND (status != 'terminated' OR end_date >= ?) ORDER BY full_name ASC`,
       )
-      .bind(orgId),
+      .bind(orgId, bounds.first),
     db
       .prepare(
         `SELECT person_id, currency, monthly_amount_minor, payment_day, effective_from
@@ -462,6 +463,18 @@ export async function loadPayrollSummary(db: D1Database, orgId: string, month: s
     db
       .prepare('SELECT date FROM org_holidays WHERE org_id = ? AND date >= ? AND date <= ?')
       .bind(orgId, bounds.first, bounds.last),
+    // Unused annual leave of those whose last day falls in this month (İş Kanunu md. 59).
+    db
+      .prepare(
+        `SELECT lb.person_id, SUM(MAX(lb.entitled_days - lb.used_days, 0)) AS days
+         FROM leave_balances lb
+         JOIN leave_policies lp ON lp.id = lb.policy_id AND lp.org_id = lb.org_id
+         JOIN people p ON p.id = lb.person_id AND p.org_id = lb.org_id
+         WHERE lb.org_id = ? AND lp.leave_type = 'annual' AND p.end_date >= ? AND p.end_date <= ?
+           AND lb.year = CAST(substr(p.end_date, 1, 4) AS INTEGER)
+         GROUP BY lb.person_id`,
+      )
+      .bind(orgId, bounds.first, bounds.last),
   ]);
 
   return buildMonthlyPayrollSummary({
@@ -471,10 +484,17 @@ export async function loadPayrollSummary(db: D1Database, orgId: string, month: s
       full_name: string;
       employment_type: string;
       start_date: string;
+      end_date: string | null;
     }[],
     terms: (termsRes?.results ?? []) as CompensationTerm[],
     approvedLeaves: (leavesRes?.results ?? []) as ApprovedLeave[],
     holidayDates: new Set(((holidaysRes?.results ?? []) as { date: string }[]).map((h) => h.date)),
+    unusedAnnualLeave: new Map(
+      ((unusedRes?.results ?? []) as { person_id: string; days: number }[]).map((u) => [
+        u.person_id,
+        u.days,
+      ]),
+    ),
   });
 }
 
@@ -517,6 +537,7 @@ orgRoutes.get(
       'paid_leave_days',
       'unpaid_leave_days',
       'payable_days',
+      'leave_payout_days',
       'net_payable',
       'payment_day',
     ];
@@ -533,6 +554,7 @@ orgRoutes.get(
           e.paid_leave_days,
           e.unpaid_leave_days,
           e.payable_days,
+          e.leave_payout_days,
           (e.net_payable_minor / 100).toFixed(2),
           e.payment_day,
         ]
@@ -543,6 +565,73 @@ orgRoutes.get(
     return c.body(`\uFEFF${lines.join('\r\n')}\r\n`, 200, {
       'content-type': 'text/csv; charset=utf-8',
       'content-disposition': `attachment; filename="payroll-${month}.csv"`,
+      'cache-control': 'no-store',
+    });
+  },
+);
+
+orgRoutes.use('/v1/orgs/:orgId/export', requireAuth);
+
+/**
+ * Everything the organization keeps in HR, machine-readable (no lock-in; HARD_LIMITS §1.6):
+ * people, hiring, leave, the trust ledger, pay, settings and the audit log. Secrets (session and
+ * link hashes) are left out. Admins, after a strong sign-in.
+ */
+orgRoutes.get(
+  '/v1/orgs/:orgId/export',
+  requirePermission('hr:org.admin'),
+  requireStepUp({ serviceAccounts: true }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const q = (sql: string) => c.env.DB.prepare(sql).bind(orgId);
+    const tables = [
+      ['organization', 'SELECT * FROM orgs WHERE id = ?'],
+      ['people', 'SELECT * FROM people WHERE org_id = ?'],
+      ['onboarding_tasks', 'SELECT * FROM onboarding_tasks WHERE org_id = ?'],
+      ['jobs', 'SELECT * FROM jobs WHERE org_id = ?'],
+      [
+        'candidates',
+        `SELECT id, org_id, job_id, full_name, email, phone, linkedin_url, portfolio_url, meet_first_note,
+                answers_json, stage, source, consent_at, sla_due_at, last_responded_at, closure_reason,
+                created_at, updated_at
+         FROM candidates WHERE org_id = ?`,
+      ],
+      ['candidate_messages', 'SELECT * FROM candidate_messages WHERE org_id = ?'],
+      ['candidate_feedback', 'SELECT * FROM candidate_feedback WHERE org_id = ?'],
+      ['firasah_touchpoints', 'SELECT * FROM firasah_touchpoints WHERE org_id = ?'],
+      ['leave_policies', 'SELECT * FROM leave_policies WHERE org_id = ?'],
+      ['leave_balances', 'SELECT * FROM leave_balances WHERE org_id = ?'],
+      ['leave_requests', 'SELECT * FROM leave_requests WHERE org_id = ?'],
+      ['holidays', 'SELECT * FROM org_holidays WHERE org_id = ?'],
+      ['covenants', 'SELECT * FROM amanah_covenants WHERE org_id = ?'],
+      ['checkins', 'SELECT * FROM shura_checkins WHERE org_id = ?'],
+      ['naseehah_reviews', 'SELECT * FROM naseehah_reviews WHERE org_id = ?'],
+      ['compensation_terms', 'SELECT * FROM compensation_terms WHERE org_id = ?'],
+      ['ai_usage', 'SELECT * FROM ai_usage WHERE org_id = ?'],
+      ['audit_log', 'SELECT * FROM audit_logs WHERE org_id = ? ORDER BY seq'],
+    ] as const;
+    const results = await c.env.DB.batch(tables.map(([, sql]) => q(sql)));
+    const now = systemClock.now();
+    const data: Record<string, unknown> = {
+      format: '2earl-hr-export/1',
+      exported_at: new Date(now * 1000).toISOString(),
+    };
+    tables.forEach(([name], i) => {
+      data[name] = results[i]?.results ?? [];
+    });
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'org.exported',
+      target_type: 'org',
+      target_id: orgId,
+    });
+    return c.body(JSON.stringify(data, null, 1), 200, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-disposition': `attachment; filename="hr-export-${new Date(now * 1000).toISOString().slice(0, 10)}.json"`,
       'cache-control': 'no-store',
     });
   },

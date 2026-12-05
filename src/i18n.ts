@@ -736,6 +736,20 @@ export function homeText(lang: Lang): HomeText {
 
 /** Console text for people operations, payroll and candidate review (WP-21–23). */
 export interface PeopleOpsText {
+  leaving: string;
+  startLeaving: string;
+  lastDay: string;
+  leavingReason: string;
+  leavingReasons: Record<string, string>;
+  confirmLeaving: string;
+  leavingOn: (date: string, reason: string) => string;
+  cancelLeaving: string;
+  offboarding: string;
+  certificate: string;
+  certificateTitle: string;
+  certificateBody: (name: string, title: string, start: string, end: string, org: string) => string;
+  certificatePlace: string;
+  print: string;
   payrollTab: string;
   backToPeople: string;
   open: string;
@@ -810,6 +824,29 @@ export interface PeopleOpsText {
 }
 
 const PEOPLE_OPS_TR: PeopleOpsText = {
+  leaving: 'Ayrılış',
+  startLeaving: 'Ayrılışı başlat',
+  lastDay: 'Son çalışma günü',
+  leavingReason: 'Neden (yalnızca tür; açıklama yazılmaz)',
+  leavingReasons: {
+    resignation: 'İstifa',
+    end_of_contract: 'Sözleşme bitimi',
+    mutual_agreement: 'Karşılıklı anlaşma (ikale)',
+    dismissal: 'İşverenin feshi',
+    retirement: 'Emeklilik',
+    other: 'Diğer',
+  },
+  confirmLeaving:
+    'Ayrılış başlatılsın mı? Kişinin durumu “ayrılıyor” olur, ayrılış görevleri eklenir; son günden sonra kayıt kapanır.',
+  leavingOn: (date, reason) => `Son çalışma günü ${date} · ${reason}`,
+  cancelLeaving: 'Ayrılışı geri al',
+  offboarding: 'Ayrılış görevleri',
+  certificate: 'Çalışma belgesi',
+  certificateTitle: 'ÇALIŞMA BELGESİ',
+  certificateBody: (name, title, start, end, org) =>
+    `${name}, ${start} – ${end} tarihleri arasında ${org} bünyesinde ${title || 'çalışan'} olarak çalışmıştır. Bu belge, 4857 sayılı İş Kanunu’nun 28. maddesi uyarınca ilgilinin talebi üzerine verilmiştir.`,
+  certificatePlace: 'Tarih ve imza / kaşe',
+  print: 'Yazdır',
   payrollTab: 'Bordro',
   backToPeople: '← Ekip',
   open: 'Aç',
@@ -913,6 +950,29 @@ const PEOPLE_OPS_TR: PeopleOpsText = {
 };
 
 const PEOPLE_OPS_EN: PeopleOpsText = {
+  leaving: 'Leaving',
+  startLeaving: 'Start leaving',
+  lastDay: 'Last working day',
+  leavingReason: 'Reason (a category only; no comments)',
+  leavingReasons: {
+    resignation: 'Resignation',
+    end_of_contract: 'End of contract',
+    mutual_agreement: 'Mutual agreement',
+    dismissal: 'Dismissal',
+    retirement: 'Retirement',
+    other: 'Other',
+  },
+  confirmLeaving:
+    'Start leaving? The person becomes “offboarding”, leaving tasks are added, and the record closes after the last day.',
+  leavingOn: (date, reason) => `Last working day ${date} · ${reason}`,
+  cancelLeaving: 'Undo leaving',
+  offboarding: 'Leaving tasks',
+  certificate: 'Certificate of employment',
+  certificateTitle: 'CERTIFICATE OF EMPLOYMENT',
+  certificateBody: (name, title, start, end, org) =>
+    `${name} worked at ${org} as ${title || 'an employee'} from ${start} to ${end}. This certificate is issued at their request under article 28 of the Turkish Labour Law No. 4857.`,
+  certificatePlace: 'Date and signature / stamp',
+  print: 'Print',
   payrollTab: 'Payroll',
   backToPeople: '← People',
   open: 'Open',
@@ -1260,6 +1320,16 @@ export interface WorkspaceText {
   report: ReportText;
   calendar: CalendarText;
   ai: AiText;
+  exportAll: string;
+  exportAllLede: string;
+  digest: {
+    heading: string;
+    lede: string;
+    on: string;
+    off: string;
+    turnOn: string;
+    turnOff: string;
+  };
   roles: Record<string, string>;
   hrOn: string;
   hrOff: string;
@@ -1442,6 +1512,17 @@ const WORKSPACE_TR: WorkspaceText = {
       'Yapay zekâ yardımı açılsın mı? Yazılan metinler kişisel bilgiler çıkarılarak ABD’de işlenecek.',
     notConfigured: 'Hizmet anahtarı henüz tanımlı değil; açık olsa da yardım çalışmaz.',
     usage: (n) => `Bu ay ${n.toLocaleString('tr-TR')} istek`,
+  },
+  exportAll: 'Tüm verileri indir (JSON)',
+  exportAllLede:
+    'Kurumun HR’daki her kaydı (kişiler, işe alım, izinler, güven kayıtları, ücretler, denetim kaydı) makinece okunur tek bir dosyada. Kilitlenme yok: istediğiniz an alıp gidebilirsiniz.',
+  digest: {
+    heading: 'Sabah e-postası',
+    lede: 'Hafta içi sabahları, o gün sizden bir adım bekleyen sözler (yanıt süresi geçen adaylar, karar bekleyen izinler, yaklaşan görüşmeler) için tek bir e-posta. Bekleyen bir şey yoksa gönderilmez.',
+    on: 'Açık',
+    off: 'Kapalı',
+    turnOn: 'Aç',
+    turnOff: 'Kapat',
   },
   calendar: {
     heading: 'Takviminize ekleyin',
@@ -1666,6 +1747,17 @@ const WORKSPACE_EN: WorkspaceText = {
     notConfigured: 'The service key isn’t set yet; AI help won’t work even when on.',
     usage: (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'request' : 'requests'} this month`,
   },
+  exportAll: 'Download all data (JSON)',
+  exportAllLede:
+    'Every record the organization keeps in HR (people, hiring, leave, trust records, pay, the audit log) in one machine-readable file. No lock-in: take it and leave whenever you like.',
+  digest: {
+    heading: 'Morning email',
+    lede: 'On weekday mornings, one email about promises that wait for a step from you that day (candidates past their answer deadline, leave to decide, check-ins coming up). Nothing waiting, nothing sent.',
+    on: 'On',
+    off: 'Off',
+    turnOn: 'Turn on',
+    turnOff: 'Turn off',
+  },
   calendar: {
     heading: 'Add to your calendar',
     lede: 'See your time off, who on your team is away (name only, never why) and public holidays in Google Calendar, Outlook or Apple Calendar. The link is yours alone; don’t share it.',
@@ -1765,6 +1857,9 @@ const UI_TR: UiMessages = {
     invalid_question: ['Sorunuzu yazın.', 'question'],
     invalid_text: ['Önce en az birkaç cümle yazın.', 'text'],
     invalid_kind: ['Mesaj türünü seçin.', 'kind'],
+    invalid_end_date: ['Son çalışma gününü seçin.', 'end_date'],
+    end_before_start: ['Son gün, işe başlama tarihinden önce olamaz.', 'end_date'],
+    invalid_leaving_reason: ['Bir neden türü seçin.', 'reason'],
     invalid_name: ['Ad 2 ile 120 karakter arasında olmalı.', 'full_name', 'name'],
     invalid_email: ['Geçerli bir e-posta adresi yazın.', 'email'],
     invalid_start_date: ['Başlangıç tarihini seçin.', 'start_date'],
@@ -1842,6 +1937,9 @@ const UI_EN: UiMessages = {
     invalid_question: ['Write your question.', 'question'],
     invalid_text: ['Write at least a few sentences first.', 'text'],
     invalid_kind: ['Choose the kind of message.', 'kind'],
+    invalid_end_date: ['Choose the last working day.', 'end_date'],
+    end_before_start: ['The last day can’t be before the start date.', 'end_date'],
+    invalid_leaving_reason: ['Choose a reason.', 'reason'],
     invalid_name: ['The name must be 2 to 120 characters.', 'full_name', 'name'],
     invalid_email: ['Enter a valid email address.', 'email'],
     invalid_start_date: ['Choose the start date.', 'start_date'],
@@ -1948,7 +2046,22 @@ export interface MailText {
   leaveRequestedSubject: (name: string) => string;
   leaveRequestedBody: (name: string, from: string, to: string) => string[];
   open: string;
+  digestSubject: (n: number) => string;
+  digestIntro: string;
+  digestItem: (item: import('./domain/digest').DigestItem, date: (iso: string) => string) => string;
+  digestOptOut: string;
 }
+
+const MILESTONE_TR: Record<string, string> = {
+  day_30: '30. gün',
+  day_60: '60. gün',
+  day_90: '90. gün',
+};
+const MILESTONE_EN: Record<string, string> = {
+  day_30: 'day-30',
+  day_60: 'day-60',
+  day_90: 'day-90',
+};
 
 const MAIL_TR: MailText = {
   footer: (org) =>
@@ -1974,6 +2087,23 @@ const MAIL_TR: MailText = {
     `${name}, ${from} – ${to} için izin istedi. Söz karnesinde izinlerin 3 gün içinde karara bağlanması bekleniyor.`,
   ],
   open: 'İK’da aç',
+  digestSubject: (n) => `Bugün sizi bekleyen ${n} söz`,
+  digestIntro: 'Başkalarına verilmiş ve bugün sizden bir adım bekleyen sözler:',
+  digestItem: (item, date) => {
+    switch (item.kind) {
+      case 'late_candidates':
+        return `“${item.job}”: ${item.count} aday yanıt süresini geçti.`;
+      case 'leave_to_decide':
+        return `${item.name} izin talebinize karar bekliyor.`;
+      case 'checkin_due':
+        return `${item.name} ile ${MILESTONE_TR[item.milestone] ?? item.milestone} görüşmesi ${item.late ? `${date(item.due)} tarihinde yapılmalıydı` : `${date(item.due)} tarihinde`}.`;
+      case 'covenant_to_accept':
+        return 'Emanet sözleşmenizi okuyup kabul etmeniz bekleniyor.';
+      case 'covenant_for_report':
+        return `${item.name} için emanet sözleşmesini sizin de kabul etmeniz bekleniyor.`;
+    }
+  },
+  digestOptOut: 'Bu e-postaları “Kaydım” sayfasından kapatabilirsiniz.',
 };
 
 const MAIL_EN: MailText = {
@@ -2000,6 +2130,23 @@ const MAIL_EN: MailText = {
     `${name} asked for time off from ${from} to ${to}. The promise report expects leave to be decided within 3 days.`,
   ],
   open: 'Open in HR',
+  digestSubject: (n) => `${n} ${n === 1 ? 'promise waits' : 'promises wait'} for you today`,
+  digestIntro: 'Promises made to others that wait for a step from you today:',
+  digestItem: (item, date) => {
+    switch (item.kind) {
+      case 'late_candidates':
+        return `“${item.job}”: ${item.count} ${item.count === 1 ? 'candidate is' : 'candidates are'} past the answer deadline.`;
+      case 'leave_to_decide':
+        return `${item.name}’s time off waits for your decision.`;
+      case 'checkin_due':
+        return `The ${MILESTONE_EN[item.milestone] ?? item.milestone} check-in with ${item.name} ${item.late ? `was due on ${date(item.due)}` : `is due on ${date(item.due)}`}.`;
+      case 'covenant_to_accept':
+        return 'Your covenant waits for you to read and accept it.';
+      case 'covenant_for_report':
+        return `${item.name}’s covenant waits for your acceptance too.`;
+    }
+  },
+  digestOptOut: 'You can turn these emails off on “My record”.',
 };
 
 export function mailText(lang: Lang): MailText {

@@ -31,9 +31,13 @@
 | WP-34 | Email That Reaches People                                | `done` | Receipts, replies, leave requests and decisions by email.              |
 | WP-35 | Forms Without JavaScript                                 | `done` | `POST /form` fallback for every API form.                              |
 | WP-36 | Privacy Notice and Daily Upkeep                          | `done` | `/privacy`; cron erases expired applications and sessions.             |
+| WP-37 | Leaving With Dignity                                     | `done` | Last day, leaving tasks, final pay + unused leave, certificate.        |
+| WP-38 | The Weekday Email                                        | `done` | What each person owes today; opt-out on Kaydım (migration 0016).       |
+| WP-39 | Full Organization Export                                 | `done` | `GET /v1/orgs/:org/export`, strong sign-in, audited.                   |
 
 ## Notes for the next session
 
+- **2026-12-05, WP-37–39:** leaving (`POST`/`DELETE /people/:id/offboarding`, `/app/people/:id/certificate`, `src/domain/offboarding.ts`); the weekday email (`src/domain/digest.ts`, cron `17 6 * * 1-5`, `sendDailyDigests` in `src/upkeep.ts`); full export (`GET /v1/orgs/:org/export`). Tests: `test/leaving-digest.test.ts`.
 - **2026-12-05, WP-33–36 (decisions in `docs/DECISIONS.md`):** payroll on the 30-day basis; email through Cloudflare Email Service (`MAILER`, noreply@2earl.com, as login); `/form` for script-free forms; `/privacy`; daily cron `17 3 * * *` (`src/upkeep.ts`). Tests: `test/payroll.test.ts`, `test/mail-and-forms.test.ts`.
 - **2026-12-05, WP-30–32 (Hikmat Assist, `docs/AI.md`):** AI drafts only, off per organization until an admin turns it on (Settings, strong sign-in). Needs the `ANTHROPIC_API_KEY` secret on the `production` environment; deploys hand it to the Worker. The first-party Claude API processes in the USA (no EU inference option as of 2026-12): a GDPR/KVKK third-country transfer the privacy notice must name; Bedrock/Vertex EU is the route to EU-only processing. Tests: `test/ai.test.ts`.
 - **2026-12-05, WP-26–29:** job pages per opening (`/careers/:org/:job`, JSON-LD `JobPosting`); CSV import on Ekip (`POST /v1/orgs/:org/people/import`, `src/domain/people-import.ts`); the promise report (`?tab=report`, `src/domain/promise-report.ts`, for `hr:org.admin` or `hr:people.write`); the private calendar link (`POST`/`DELETE /v1/orgs/:org/me/calendar-feed`, `GET /calendar/<secret>.ics`, `src/domain/ics.ts`, migration 0014). The team in the calendar is the person's manager, peers under the same manager and their reports — approved leave, names only. Tests: `test/people-import.test.ts`, `test/promise-report.test.ts`, `test/calendar.test.ts`, `test/product.test.ts`.
