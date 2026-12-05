@@ -118,6 +118,13 @@ export function t(lang: Lang): Dictionary {
 export interface ConsoleText {
   tabs: Record<'me' | 'jobs' | 'people' | 'leave' | 'audit', string>;
   noOrg: string;
+  /** Signed in, in no organization at all (or none yet). */
+  noOrgYet: string;
+  createOrg: string;
+  /** Signed in, in more than one: which one to open. */
+  chooseOrg: string;
+  changeOrg: string;
+  open: string;
   notMember: string;
   forbiddenTab: string;
   authUnavailable: string;
@@ -214,6 +221,12 @@ export interface ConsoleText {
 const CONSOLE_TR: ConsoleText = {
   tabs: { me: 'Kaydım', jobs: 'İlanlar', people: 'Ekip', leave: 'İzinler', audit: 'Denetim kaydı' },
   noOrg: 'Bu oturum bir kuruma bağlı değil. 2earl Login’de bir kurum seçip yeniden giriş yapın.',
+  noOrgYet:
+    'Henüz bir kurumun üyesi değilsiniz. 2earl Login’de bir kurum oluşturun ya da kurumunuzdan davet isteyin, sonra yeniden giriş yapın.',
+  createOrg: '2earl Login’de kurumlarım',
+  chooseOrg: 'Hangi kurumu açmak istiyorsunuz?',
+  changeOrg: 'Kurum değiştir',
+  open: 'Aç',
   notMember: 'Bu kurumun üyesi görünmüyorsunuz.',
   forbiddenTab: 'Bu bölümü görme yetkiniz yok.',
   authUnavailable:
@@ -351,6 +364,12 @@ const CONSOLE_TR: ConsoleText = {
 const CONSOLE_EN: ConsoleText = {
   tabs: { me: 'My record', jobs: 'Jobs', people: 'People', leave: 'Leave', audit: 'Audit log' },
   noOrg: 'This session isn’t tied to an organization. Choose one in 2earl Login and sign in again.',
+  noOrgYet:
+    'You aren’t a member of an organization yet. Create one in 2earl Login or ask yours for an invitation, then sign in again.',
+  createOrg: 'My organizations in 2earl Login',
+  chooseOrg: 'Which organization do you want to open?',
+  changeOrg: 'Change organization',
+  open: 'Open',
   notMember: 'You don’t appear to be a member of this organization.',
   forbiddenTab: 'You don’t have access to this section.',
   authUnavailable:

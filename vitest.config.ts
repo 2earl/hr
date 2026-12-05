@@ -21,6 +21,7 @@ const loginStandIn = {
       hrStaff: false,
       selfEnrol: { ok: true, status: 'active', enrolled: true },
       enrolCalls: [],
+      memberships: [],
     };
 
     export class Authorization extends WorkerEntrypoint {
@@ -104,7 +105,9 @@ const loginStandIn = {
         state.hrStaff = false;
         state.selfEnrol = { ok: true, status: 'active', enrolled: true };
         state.enrolCalls = [];
+        state.memberships = [];
       }
+      async testMemberships(list) { state.memberships = list; }
       async testOrgRole(role) { state.orgRole = role; }
       async testHrStaff(v) { state.hrStaff = v; }
       async testSelfEnrol(answer) { state.selfEnrol = answer; }
@@ -116,7 +119,10 @@ const loginStandIn = {
     }
 
     export class OrganizationDirectory extends WorkerEntrypoint {
-      async membershipsOf() { return []; }
+      async membershipsOf() {
+        if (state.down) throw new Error('login_down');
+        return state.memberships;
+      }
       async roleOf() {
         if (state.down) throw new Error('login_down');
         return state.orgRole;
