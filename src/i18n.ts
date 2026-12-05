@@ -22,6 +22,15 @@ export interface Dictionary {
   contract: string;
   intern: string;
   euHostedNotice: string;
+  fullName: string;
+  email: string;
+  phoneOptional: string;
+  linkedinOptional: string;
+  portfolioOptional: string;
+  applyFailed: string;
+  requirementsHeading: string;
+  responseWithin: (days: number) => string;
+  otherRoles: string;
 }
 
 const TR: Dictionary = {
@@ -47,6 +56,16 @@ const TR: Dictionary = {
   contract: 'Sözleşmeli',
   intern: 'Stajyer',
   euHostedNotice: 'AB bölgesinde barındırılır · KVKK & GDPR uyumlu',
+  fullName: 'Ad soyad',
+  email: 'E-posta',
+  phoneOptional: 'Telefon (isteğe bağlı)',
+  linkedinOptional: 'LinkedIn (isteğe bağlı)',
+  portfolioOptional: 'Portfolyo ya da web sitesi (isteğe bağlı)',
+  applyFailed: 'Başvuru gönderilemedi. Bilgileri kontrol edip tekrar deneyin.',
+  requirementsHeading: 'Aradıklarımız',
+  responseWithin: (days) =>
+    `Her başvuruya en geç ${days} gün içinde, olumlu ya da olumsuz, bir cevap veririz.`,
+  otherRoles: 'Tüm açık pozisyonlar',
 };
 
 const EN: Dictionary = {
@@ -71,6 +90,16 @@ const EN: Dictionary = {
   contract: 'Contract',
   intern: 'Intern',
   euHostedNotice: 'EU-hosted · GDPR & KVKK compliant',
+  fullName: 'Full name',
+  email: 'Email',
+  phoneOptional: 'Phone (optional)',
+  linkedinOptional: 'LinkedIn (optional)',
+  portfolioOptional: 'Portfolio or website (optional)',
+  applyFailed: 'Your application could not be sent. Please check the details and try again.',
+  requirementsHeading: 'What we look for',
+  responseWithin: (days) =>
+    `We answer every application within ${days} days, whether the answer is yes or no.`,
+  otherRoles: 'All open roles',
 };
 
 export function pickLang(acceptOrQuery?: string | null): Lang {
@@ -125,6 +154,61 @@ export interface ConsoleText {
   daysOf: (used: number, entitled: number) => string;
   /** Status and milestone codes shown as words. */
   labels: Record<string, string>;
+  setupTitle: string;
+  setupBody: string;
+  setupName: string;
+  setupSlug: string;
+  setupSlugHint: string;
+  setupSubmit: string;
+  setupFailed: string;
+  newJob: string;
+  jobTitle: string;
+  department: string;
+  location: string;
+  employmentType: string;
+  remotePolicy: string;
+  description: string;
+  requirements: string;
+  meetFirstPrompt: string;
+  ownPrompt: string;
+  createJob: string;
+  publish: string;
+  close: string;
+  reopen: string;
+  candidates: string;
+  backToJobs: string;
+  careersPage: string;
+  noCandidates: string;
+  overdue: string;
+  moveTo: string;
+  reply: string;
+  messageKinds: Record<string, string>;
+  addPerson: string;
+  fullName: string;
+  email: string;
+  title: string;
+  startDate: string;
+  loginUserId: string;
+  loginUserIdHint: string;
+  save: string;
+  approve: string;
+  reject: string;
+  requestLeave: string;
+  leaveType: string;
+  from: string;
+  to: string;
+  reason: string;
+  cancel: string;
+  myRequests: string;
+  noPolicies: string;
+  holidaysTitle: string;
+  holidaysCount: (n: number) => string;
+  seedHolidays: string;
+  ownLeaveNote: string;
+  addPolicy: string;
+  policyName: string;
+  annualDays: string;
+  policies: string;
 }
 
 const CONSOLE_TR: ConsoleText = {
@@ -189,7 +273,79 @@ const CONSOLE_TR: ConsoleText = {
     approved: 'Onaylandı',
     rejected: 'Reddedildi',
     cancelled: 'İptal edildi',
+    annual: 'Yıllık',
+    sick: 'Hastalık',
+    parental: 'Ebeveyn',
+    unpaid: 'Ücretsiz',
+    other: 'Diğer',
   },
+  setupTitle: 'İK’yı kurumunuz için kurun',
+  setupBody:
+    'Bu kurum için henüz İK kaydı yok. Kurumun sahibi ya da yöneticisiyseniz adını ve kariyer sayfası adresini seçerek başlayın; bayram ve resmî tatil takvimi hazır gelir.',
+  setupName: 'Kurumun adı',
+  setupSlug: 'Kariyer sayfası adresi',
+  setupSlugHint: 'Küçük harf, rakam ve tire. Örnek: 2earl → hr.2earl.com/careers/2earl',
+  setupSubmit: 'İK’yı kur',
+  setupFailed:
+    'Kurulamadı. Yalnızca kurumun sahibi ya da yöneticisi kurabilir; adres başka bir kurumda kullanılıyor da olabilir.',
+  newJob: 'Yeni ilan',
+  jobTitle: 'Pozisyon adı',
+  department: 'Birim',
+  location: 'Konum',
+  employmentType: 'Çalışma şekli',
+  remotePolicy: 'Çalışma yeri',
+  description: 'Açıklama',
+  requirements: 'Aradıklarımız (isteğe bağlı)',
+  meetFirstPrompt: 'Önce Tanışalım sorusu',
+  ownPrompt: 'Soru yok, adayın kendini anlatmasını isteyin',
+  createJob: 'Taslak olarak kaydet',
+  publish: 'Yayımla',
+  close: 'Kapat',
+  reopen: 'Yeniden yayımla',
+  candidates: 'Adaylar',
+  backToJobs: '← İlanlar',
+  careersPage: 'Kariyer sayfası',
+  noCandidates: 'Bu ilana henüz başvuru yok.',
+  overdue: 'Cevap süresi geçti',
+  moveTo: 'Aşama:',
+  reply: 'Cevap gönder:',
+  messageKinds: {
+    acknowledgement: 'Başvuru alındı',
+    status_update: 'Durum bilgisi',
+    meet_first_invite: 'Tanışma daveti',
+    dignified_closure: 'Nazik ret',
+    applied: 'Başvurdu',
+    meet_first: 'Tanışma',
+    interview: 'Görüşme',
+    offer: 'Teklif',
+    hired: 'İşe alındı',
+  },
+  addPerson: 'Kişi ekle',
+  fullName: 'Ad soyad',
+  email: 'E-posta',
+  title: 'Unvan',
+  startDate: 'Başlangıç tarihi',
+  loginUserId: '2earl Login kullanıcı kimliği (isteğe bağlı)',
+  loginUserIdHint: 'Bağlanırsa kişi “Kaydım” sayfasını görür.',
+  save: 'Kaydet',
+  approve: 'Onayla',
+  reject: 'Reddet',
+  requestLeave: 'İzin iste',
+  leaveType: 'İzin türü',
+  from: 'Başlangıç',
+  to: 'Bitiş',
+  reason: 'Not (isteğe bağlı)',
+  cancel: 'Geri çek',
+  myRequests: 'İzin taleplerim',
+  noPolicies: 'Kurumunuzda henüz izin türü tanımlanmamış.',
+  holidaysTitle: 'Tatil takvimi',
+  holidaysCount: (n) => (n ? `Takvimde ${n} tatil günü var.` : 'Takvimde henüz tatil günü yok.'),
+  seedHolidays: 'Türkiye bayram ve resmî tatillerini ekle',
+  ownLeaveNote: 'Kendi izninizi siz onaylayamazsınız.',
+  addPolicy: 'İzin türü ekle',
+  policyName: 'Adı (ör. Yıllık izin)',
+  annualDays: 'Yıllık gün',
+  policies: 'İzin türleri',
 };
 
 const CONSOLE_EN: ConsoleText = {
@@ -253,9 +409,287 @@ const CONSOLE_EN: ConsoleText = {
     approved: 'Approved',
     rejected: 'Rejected',
     cancelled: 'Cancelled',
+    annual: 'Annual',
+    sick: 'Sick',
+    parental: 'Parental',
+    unpaid: 'Unpaid',
+    other: 'Other',
   },
+  setupTitle: 'Set HR up for your organization',
+  setupBody:
+    'There’s no HR record for this organization yet. If you’re its owner or admin, choose its name and careers address to start; the Eid and public holiday calendar comes ready.',
+  setupName: 'Organization name',
+  setupSlug: 'Careers page address',
+  setupSlugHint:
+    'Lowercase letters, digits and dashes. Example: 2earl → hr.2earl.com/careers/2earl',
+  setupSubmit: 'Set up HR',
+  setupFailed:
+    'Could not set it up. Only the organization’s owner or admin can, and the address may already be taken.',
+  newJob: 'New opening',
+  jobTitle: 'Role title',
+  department: 'Department',
+  location: 'Location',
+  employmentType: 'Employment type',
+  remotePolicy: 'Workplace',
+  description: 'Description',
+  requirements: 'What we look for (optional)',
+  meetFirstPrompt: 'Meet First question',
+  ownPrompt: 'No question, ask candidates to introduce themselves',
+  createJob: 'Save as draft',
+  publish: 'Publish',
+  close: 'Close',
+  reopen: 'Publish again',
+  candidates: 'Candidates',
+  backToJobs: '← Jobs',
+  careersPage: 'Careers page',
+  noCandidates: 'No applications for this opening yet.',
+  overdue: 'Response overdue',
+  moveTo: 'Stage:',
+  reply: 'Send a reply:',
+  messageKinds: {
+    acknowledgement: 'Application received',
+    status_update: 'Status update',
+    meet_first_invite: 'Invite to meet',
+    dignified_closure: 'Kind decline',
+    applied: 'Applied',
+    meet_first: 'Meet first',
+    interview: 'Interview',
+    offer: 'Offer',
+    hired: 'Hired',
+  },
+  addPerson: 'Add a person',
+  fullName: 'Full name',
+  email: 'Email',
+  title: 'Title',
+  startDate: 'Start date',
+  loginUserId: '2earl Login user ID (optional)',
+  loginUserIdHint: 'Once linked, the person sees “My record”.',
+  save: 'Save',
+  approve: 'Approve',
+  reject: 'Reject',
+  requestLeave: 'Request leave',
+  leaveType: 'Leave type',
+  from: 'From',
+  to: 'To',
+  reason: 'Note (optional)',
+  cancel: 'Withdraw',
+  myRequests: 'My leave requests',
+  noPolicies: 'Your organization has no leave types yet.',
+  holidaysTitle: 'Holiday calendar',
+  holidaysCount: (n) => (n ? `${n} holidays in the calendar.` : 'No holidays in the calendar yet.'),
+  seedHolidays: 'Add Turkey’s Eid and public holidays',
+  ownLeaveNote: 'You can’t approve your own leave.',
+  addPolicy: 'Add a leave type',
+  policyName: 'Name (e.g. Annual leave)',
+  annualDays: 'Days per year',
+  policies: 'Leave types',
 };
 
 export function consoleText(lang: Lang): ConsoleText {
   return lang === 'en' ? CONSOLE_EN : CONSOLE_TR;
+}
+
+/** The public home page at `/` (WP-16). */
+export interface HomeText {
+  metaDescription: string;
+  switchLang: string;
+  switchLangHref: string;
+  heroTitle: string;
+  heroLead: string;
+  start: string;
+  openConsole: string;
+  seeHow: string;
+  promisesTitle: string;
+  promises: readonly { title: string; body: string }[];
+  featuresTitle: string;
+  features: readonly { title: string; body: string }[];
+  stepsTitle: string;
+  steps: readonly { title: string; body: string }[];
+  forPeopleTitle: string;
+  forPeopleBody: string;
+  contactTitle: string;
+  contactBody: string;
+  contactEmail: string;
+}
+
+const HOME_TR: HomeText = {
+  metaDescription:
+    'İnsanı emanet bilen kurumlar için İK: işe alım, ekip, izin ve bordro. Takip yazılımı yok, yapay zekâ ile otomatik ret yok. AB’de barındırılır, KVKK ve GDPR uyumlu.',
+  switchLang: 'English',
+  switchLangHref: '/?lang=en',
+  heroTitle: 'İnsanı emanet bilen kurumlar için İK',
+  heroLead:
+    'İşe alım, ekip rehberi, izin ve bordro tek yerde: adab, ahlak ve hikmet üzerine kurulu. Adaylara zamanında cevap, çalışanlara açık söz, verilere emanet gözüyle bakılır.',
+  start: '2earl Login ile başla',
+  openConsole: 'Konsola git',
+  seeHow: 'Nasıl çalışır',
+  promisesTitle: 'Sözlerimiz',
+  promises: [
+    {
+      title: 'Gözetleme yok',
+      body: 'Tuş vuruşu, ekran görüntüsü, kamera ya da “verimlilik puanı” yok. Güven, izlemeyle değil sözle kurulur.',
+    },
+    {
+      title: 'Kararı insan verir',
+      body: 'Hiçbir algoritma adayı reddetmez ya da insanları sıralamaz. Sistem gözlemleri önünüze koyar; karar istişareyle sizindir.',
+    },
+    {
+      title: 'Kimse cevapsız kalmaz',
+      body: 'Her başvurunun bir cevap süresi vardır. Süresi geçenler görünür olur; olumsuz cevap bile Türkçe ve İngilizce, saygıyla verilir.',
+    },
+    {
+      title: 'Veri sizindir',
+      body: 'Herkes kendi kaydının tamamını indirebilir; silme hakkı her zaman açıktır. Veri satılmaz, kiralanmaz, kilitlenmez.',
+    },
+  ],
+  featuresTitle: 'Neler var',
+  features: [
+    {
+      title: 'Önce Tanışalım ile işe alım',
+      body: 'Herkese açık kariyer sayfası ve başvuru formu. Adaylar özgeçmişten önce kendilerini anlatır; aşamalar, geri bildirim ve kör değerlendirme.',
+    },
+    {
+      title: 'Cevapsız bırakmayan aday iletişimi',
+      body: 'Kurumunuzun cevap süresi, süresi geçen adaylar listesi ve hazır, nazik Türkçe/İngilizce yanıtlar.',
+    },
+    {
+      title: 'Feraset, puan değil',
+      body: 'Değerlendiricilere ezber cevap üretmeyen sorular ve gözlem notları. Etiketler adaya hiç gösterilmez, otomatik puana dönüşmez.',
+    },
+    {
+      title: 'Emanet sözleşmeleri ve istişare',
+      body: 'Rolün beklentileri ve kurumun sözleri baştan yazılır. 30, 60 ve 90. günlerde iki taraf da “sözler tutuldu mu?” sorusuna cevap verir.',
+    },
+    {
+      title: 'Nasihat görüşmeleri',
+      body: 'Sıralama ve puan olmadan gelişim konuşmaları. Yalnızca kişi, yazan ve İK görür; kişi kendi değerlendirmesini ekler.',
+    },
+    {
+      title: 'Adil izin',
+      body: 'Bayramlar ve resmî tatiller izinden düşmez. İzin günleri hafta sonu ve tatiller dışarıda bırakılarak hesaplanır; kimse kendi iznini onaylamaz.',
+    },
+    {
+      title: 'Kuruşu kuruşuna bordro özeti',
+      body: 'Ücretler tam sayı kuruş olarak tutulur; aylık özet ücretsiz izni ay ay ayırır. Gecikme faizi ya da ceza yoktur.',
+    },
+    {
+      title: 'Denetim zinciri ve tek oturum',
+      body: 'Her işlem, kişisel veri içermeyen ve zincirle doğrulanan bir denetim kaydı bırakır. Giriş, roller ve ekip senkronu 2earl Login ile.',
+    },
+  ],
+  stepsTitle: 'Nasıl çalışır',
+  steps: [
+    {
+      title: '2earl Login ile giriş yapın',
+      body: 'Kurumunuzun sahibi ya da yöneticisi olarak giriş yaptığınızda İK’yı kurumunuz için açabilirsiniz.',
+    },
+    {
+      title: 'Kurumu kurun',
+      body: 'Adınızı ve kariyer sayfası adresinizi seçin. İlanlarınız hemen /careers/adresiniz sayfasında yayımlanabilir.',
+    },
+    {
+      title: 'Ekibinizi ekleyin',
+      body: 'Kişileri ekleyin ya da 2earl Login’den senkronlayın. Herkes “Kaydım” sayfasından kendi sözleşmesini, istişarelerini ve izinlerini görür.',
+    },
+  ],
+  forPeopleTitle: 'Çalışanlar için',
+  forPeopleBody:
+    'Kurumunuz 2earl İK kullanıyorsa 2earl Login ile giriş yapın: kendi kaydınızı, size verilen sözleri ve izin haklarınızı görür, istişarelere kendi cevabınızı yazarsınız.',
+  contactTitle: 'Konuşalım',
+  contactBody:
+    'Kurumunuz için 2earl İK’yı değerlendirmek, kurulumda yardım almak ya da sorularınız için yazın:',
+  contactEmail: 'information@2earl.com',
+};
+
+const HOME_EN: HomeText = {
+  metaDescription:
+    'HR for organizations that treat people as a trust: recruiting, people, leave and payroll. No bossware, no automated AI rejection. EU-hosted, GDPR and KVKK compliant.',
+  switchLang: 'Türkçe',
+  switchLangHref: '/?lang=tr',
+  heroTitle: 'HR for organizations that treat people as a trust',
+  heroLead:
+    'Recruiting, people directory, leave and payroll in one place, built on adab, akhlaq and hikmat. Candidates get a timely answer, employees get clear promises, and data is held as an amanah.',
+  start: 'Start with 2earl Login',
+  openConsole: 'Open the console',
+  seeHow: 'How it works',
+  promisesTitle: 'Our promises',
+  promises: [
+    {
+      title: 'No surveillance',
+      body: 'No keystrokes, screenshots, webcams or “productivity scores”. Trust is built on promises, not monitoring.',
+    },
+    {
+      title: 'People decide',
+      body: 'No algorithm rejects a candidate or ranks people. The system lays observations before you; the decision is yours, in shura.',
+    },
+    {
+      title: 'No one is left waiting',
+      body: 'Every application has a response deadline. Overdue ones are visible, and even a no is given respectfully, in Turkish and English.',
+    },
+    {
+      title: 'Your data is yours',
+      body: 'Everyone can download their whole record, and erasure is always available. Data is never sold, rented or locked in.',
+    },
+  ],
+  featuresTitle: 'What’s inside',
+  features: [
+    {
+      title: 'Meet First recruiting',
+      body: 'A public careers page with an application form. Candidates introduce themselves before their CV; stages, feedback and blind review.',
+    },
+    {
+      title: 'Candidate care without ghosting',
+      body: 'Your organization’s response deadline, a list of overdue candidates, and ready, courteous Turkish/English replies.',
+    },
+    {
+      title: 'Firasah, not scores',
+      body: 'Questions that don’t invite rehearsed answers, and observation notes for reviewers. Tags are never shown to candidates or turned into a score.',
+    },
+    {
+      title: 'Amanah covenants and shura',
+      body: 'The role’s expectations and the organization’s promises are written down from day one. On days 30, 60 and 90 both sides answer “were the promises kept?”.',
+    },
+    {
+      title: 'Naseehah conversations',
+      body: 'Growth conversations with no ranking and no score. Only the person, the author and HR see them; the person adds their own reflection.',
+    },
+    {
+      title: 'Fair leave',
+      body: 'Eids and public holidays never come out of leave. Days are counted without weekends and holidays, and no one approves their own leave.',
+    },
+    {
+      title: 'Payroll summary to the cent',
+      body: 'Pay is kept in whole minor units, and the monthly summary splits unpaid leave month by month. No late fees, no penalties.',
+    },
+    {
+      title: 'Audit chain and single sign-on',
+      body: 'Every action leaves a hash-chained audit entry with no personal data. Sign-in, roles and team sync come from 2earl Login.',
+    },
+  ],
+  stepsTitle: 'How it works',
+  steps: [
+    {
+      title: 'Sign in with 2earl Login',
+      body: 'As your organization’s owner or admin, you can turn HR on for it when you sign in.',
+    },
+    {
+      title: 'Set up your organization',
+      body: 'Choose your name and careers address. Your openings can go live at /careers/your-address right away.',
+    },
+    {
+      title: 'Add your team',
+      body: 'Add people or sync them from 2earl Login. Everyone sees their own covenant, check-ins and leave on “My record”.',
+    },
+  ],
+  forPeopleTitle: 'For employees',
+  forPeopleBody:
+    'If your organization uses 2earl HR, sign in with 2earl Login to see your own record, the promises made to you and your leave, and to write your own answer to each check-in.',
+  contactTitle: 'Talk to us',
+  contactBody:
+    'To try 2earl HR for your organization, get help setting up, or ask anything, write to:',
+  contactEmail: 'information@2earl.com',
+};
+
+export function homeText(lang: Lang): HomeText {
+  return lang === 'en' ? HOME_EN : HOME_TR;
 }

@@ -9,6 +9,7 @@ import { validateCandidateApplication } from '../domain/recruiting';
 import { computeSlaDueAt } from '../domain/stewardship';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, problem, readJson } from '../http';
+import { withinLimit } from '../rate-limit';
 import { pickLang, t } from '../i18n';
 
 export const publicRoutes = new Hono<AppEnv>();
@@ -108,6 +109,13 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
   const body = await readJson(c);
   if (!body) return problem(c, 400, 'invalid_json');
 
+  // A few applications an hour from one address to one organization; enough for a person,
+  // not for a script filling a team's inbox.
+  const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  if (!(await withinLimit(c.env.DB, `apply:${org.id}:${ip}`, 5, 3600, systemClock.now()))) {
+    return problem(c, 429, 'too_many_applications');
+  }
+
   const parsed = validateCandidateApplication(body);
   if (!parsed.ok) return problem(c, 422, parsed.error);
 
@@ -158,7 +166,7 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
   );
 });
 
-/** Publicly readable HTML careers feed per org */
+/** Publicly readable HTML careers page per org, with an application form for each opening. */
 publicRoutes.get('/careers/:orgKey', async (c) => {
   const lang = pickLang(c.req.query('lang') ?? c.req.header('accept-language'));
   const dict = t(lang);
@@ -166,7 +174,8 @@ publicRoutes.get('/careers/:orgKey', async (c) => {
   if (!org) return c.html(renderPage(lang, '404', '<h1>404</h1>'), 404);
 
   const rows = await c.env.DB.prepare(
-    `SELECT id, slug, title, department, location, employment_type, remote_policy, description, values_prompt
+    `SELECT id, slug, title, department, location, employment_type, remote_policy, description,
+            requirements, values_prompt
      FROM jobs
      WHERE org_id = ? AND status = 'published'
      ORDER BY published_at DESC, created_at DESC`,
@@ -174,21 +183,49 @@ publicRoutes.get('/careers/:orgKey', async (c) => {
     .bind(org.id)
     .all<PublicJobRow>();
 
+  const words = dict as unknown as Record<string, string>;
+  const applyForm = (j: PublicJobRow) => `<details>
+      <summary>${escHtml(dict.applyNow)}</summary>
+      <form data-api="/v1/public/orgs/${escHtml(org.slug)}/jobs/${escHtml(j.id)}/apply"
+            data-success="${escHtml(dict.applicationReceived)}" data-error="${escHtml(dict.applyFailed)}">
+        <div class="row">
+          <label class="field"><span>${escHtml(dict.fullName)}</span>
+            <input type="text" name="full_name" required minlength="2" maxlength="120" autocomplete="name" /></label>
+          <label class="field"><span>${escHtml(dict.email)}</span>
+            <input type="email" name="email" required maxlength="180" autocomplete="email" /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>${escHtml(dict.phoneOptional)}</span>
+            <input type="tel" name="phone" maxlength="40" autocomplete="tel" /></label>
+          <label class="field"><span>${escHtml(dict.linkedinOptional)}</span>
+            <input type="url" name="linkedin_url" maxlength="300" /></label>
+          <label class="field"><span>${escHtml(dict.portfolioOptional)}</span>
+            <input type="url" name="portfolio_url" maxlength="300" /></label>
+        </div>
+        <label class="field"><span>${escHtml(dict.meetFirstHeading)} — ${escHtml(j.values_prompt || dict.meetFirstHint)}</span>
+          <textarea name="meet_first_note" maxlength="4000" rows="5"></textarea></label>
+        <label class="check"><input type="checkbox" name="consent" required /> <span>${escHtml(dict.consentLabel)}</span></label>
+        <button class="btn" type="submit">${escHtml(dict.submitApplication)}</button>
+        <p role="status" aria-live="polite"></p>
+      </form>
+    </details>`;
+
   const jobsHtml =
     rows.results.length === 0
       ? `<p class="muted">${escHtml(dict.noOpenRoles)}</p>`
       : rows.results
           .map(
-            (j) => `<article class="card">
+            (j) => `<article class="card" id="${escHtml(j.slug)}">
               <h2>${escHtml(j.title)}</h2>
               <p class="muted">
                 <span class="badge">${escHtml(j.department)}</span>
                 <span class="badge">${escHtml(j.location)}</span>
-                <span class="badge">${escHtml((dict as unknown as Record<string, string>)[j.remote_policy] ?? j.remote_policy)}</span>
-                <span class="badge">${escHtml((dict as unknown as Record<string, string>)[j.employment_type] ?? j.employment_type)}</span>
+                <span class="badge">${escHtml(words[j.remote_policy] ?? j.remote_policy)}</span>
+                <span class="badge">${escHtml(words[j.employment_type] ?? j.employment_type)}</span>
               </p>
-              <p>${escHtml(j.description)}</p>
-              ${j.values_prompt ? `<p><strong>${escHtml(dict.meetFirstHeading)}:</strong> ${escHtml(j.values_prompt)}</p>` : ''}
+              <p style="white-space:pre-line">${escHtml(j.description)}</p>
+              ${j.requirements ? `<h3>${escHtml(dict.requirementsHeading)}</h3><p style="white-space:pre-line">${escHtml(j.requirements)}</p>` : ''}
+              ${applyForm(j)}
             </article>`,
           )
           .join('\n');
@@ -199,8 +236,10 @@ publicRoutes.get('/careers/:orgKey', async (c) => {
     `<header style="margin-bottom:2rem">
       <h1>${escHtml(org.name)} — ${escHtml(dict.careersTitle)}</h1>
       <p class="muted">${escHtml(dict.careersSubtitle)}</p>
+      <p class="notice">${escHtml(dict.responseWithin(org.response_sla_days))}</p>
     </header>
     ${jobsHtml}`,
+    { forms: true, description: `${org.name} — ${dict.careersTitle}` },
   );
   return c.html(html);
 });

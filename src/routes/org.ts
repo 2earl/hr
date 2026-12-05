@@ -13,6 +13,7 @@ import {
   toMajorUnits,
   validateCompensationInput,
 } from '../domain/payroll';
+import { DEFAULT_TR_HIJRI_HOLIDAYS } from '../domain/holidays';
 import { slugify } from '../domain/recruiting';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
@@ -70,6 +71,16 @@ orgRoutes.post('/v1/orgs', async (c) => {
   } catch {
     return problem(c, 409, 'org_already_exists');
   }
+
+  // Eids and national holidays are in the calendar from day one, so leave never counts them.
+  await c.env.DB.batch(
+    DEFAULT_TR_HIJRI_HOLIDAYS.map((h) =>
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO org_holidays (id, org_id, date, name, kind, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).bind(newId('hol'), id, h.date, h.name, h.kind, now),
+    ),
+  );
 
   await appendAudit(c.env.DB, {
     org_id: id,
