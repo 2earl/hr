@@ -43,9 +43,19 @@ jobs:
         env:
           TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
           TF_IN_AUTOMATION: '1'
+        # Terraform Cloud is sometimes unreachable for a minute (2026-12-05: the discovery
+        # document timed out and the deploy failed). Try again with a growing pause first.
         run: |
-          terraform init -input=false >/dev/null
-          echo "d1_id=$(terraform output -raw d1_database_id)" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2 3 4 5; do
+            if terraform init -input=false >/dev/null && id=$(terraform output -raw d1_database_id); then
+              echo "d1_id=$id" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Terraform Cloud not reachable (attempt $attempt of 5); trying again in $((attempt * 20))s."
+            sleep $((attempt * 20))
+          done
+          echo "::error::Terraform Cloud stayed unreachable; the D1 database ID could not be read."
+          exit 1
       - name: Prepare wrangler.jsonc
         env:
           D1_ID: ${{ steps.tf.outputs.d1_id }}
