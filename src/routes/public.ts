@@ -14,6 +14,7 @@ import { dateText } from '../console/forms';
 import { type Dictionary, type Lang, mailText, statusText, t, workspaceText } from '../i18n';
 import { type PublicPromise, publicPromise } from '../promise';
 import { sendMail } from '../mail';
+import { plainTextHtml } from '../web/text';
 import { resolveLang } from '../lang';
 
 export const publicRoutes = new Hono<AppEnv>();
@@ -511,8 +512,8 @@ publicRoutes.get('/careers/:orgKey/:jobKey', async (c) => {
       <p class="muted">${badges(job, words)}</p>
     </header>
     <section class="card"><h2 style="margin-top:0;font-size:1.1rem">${escHtml(dict.aboutRole)}</h2>
-      <p style="white-space:pre-line">${escHtml(job.description)}</p>
-      ${job.requirements ? `<h3>${escHtml(dict.requirementsHeading)}</h3><p style="white-space:pre-line">${escHtml(job.requirements)}</p>` : ''}
+      ${plainTextHtml(job.description)}
+      ${job.requirements ? `<h3>${escHtml(dict.requirementsHeading)}</h3>${plainTextHtml(job.requirements)}` : ''}
     </section>
     <section class="card" id="apply"><h2 style="margin-top:0;font-size:1.1rem">${escHtml(dict.applyHeading)}</h2>
       <p class="notice">${escHtml(dict.responseWithin(org.response_sla_days))}</p>

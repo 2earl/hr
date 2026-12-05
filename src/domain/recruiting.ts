@@ -48,8 +48,43 @@ export function canTransitionCandidateStage(from: CandidateStage, to: CandidateS
   return STAGE_TRANSITIONS[from].includes(to);
 }
 
+/** Letters a slug spells out rather than drops ("Kıdemli Muhasebeci" → "kidemli-muhasebeci"). */
+const TRANSLITERATE: Record<string, string> = {
+  ı: 'i',
+  İ: 'i',
+  I: 'i',
+  ş: 's',
+  Ş: 's',
+  ğ: 'g',
+  Ğ: 'g',
+  ü: 'u',
+  Ü: 'u',
+  ö: 'o',
+  Ö: 'o',
+  ç: 'c',
+  Ç: 'c',
+  â: 'a',
+  Â: 'a',
+  î: 'i',
+  Î: 'i',
+  û: 'u',
+  Û: 'u',
+  ä: 'a',
+  Ä: 'a',
+  ß: 'ss',
+  é: 'e',
+  è: 'e',
+  ê: 'e',
+  á: 'a',
+  à: 'a',
+  ñ: 'n',
+};
+
 export function slugify(input: string): string {
   return input
+    .replace(/[ıİIşŞğĞüÜöÖçÇâÂîÎûÛäÄßéèêáàñ]/g, (ch) => TRANSLITERATE[ch] ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, '-')

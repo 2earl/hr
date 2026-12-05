@@ -349,7 +349,7 @@ const CONSOLE_TR: ConsoleText = {
   careersPage: 'Kariyer sayfası',
   noCandidates: 'Bu ilana henüz başvuru yok.',
   overdue: 'Cevap süresi geçti',
-  moveTo: 'Aşama:',
+  moveTo: 'Şu aşamaya taşı:',
   reply: 'Cevap gönder:',
   messageKinds: {
     acknowledgement: 'Başvuru alındı',
@@ -492,7 +492,7 @@ const CONSOLE_EN: ConsoleText = {
   careersPage: 'Careers page',
   noCandidates: 'No applications for this opening yet.',
   overdue: 'Response overdue',
-  moveTo: 'Stage:',
+  moveTo: 'Move to:',
   reply: 'Send a reply:',
   messageKinds: {
     acknowledgement: 'Application received',
@@ -863,7 +863,7 @@ const PEOPLE_OPS_TR: PeopleOpsText = {
   noManager: '— yok —',
   status: 'Durum',
   onboarding: 'Uyum görevleri',
-  complete: 'Tamamlandı',
+  complete: 'Tamamla',
   done: 'Tamamlandı',
   ledger: 'Emanet kaydı',
   ledgerHidden: 'Bu kişinin emanet kaydını görme yetkiniz yok.',
@@ -1331,6 +1331,11 @@ export interface WorkspaceText {
   exportAll: string;
   exportAllLede: string;
   hiringManager: string;
+  hireWithoutOffer: string;
+  reviewOwed: (job: string) => string;
+  independentShort: string;
+  ledgerEmpty: string;
+  hireWithoutOfferHint: string;
   criteria: string;
   criteriaHint: string;
   criteriaPlaceholder: string;
@@ -1368,6 +1373,7 @@ export interface WorkspaceText {
     lede: string;
     steps: Record<'self' | 'job' | 'publish' | 'team' | 'share' | 'settings', [string, string]>;
     done: string;
+    doneCount: (done: number, total: number) => string;
   };
   createSelf: string;
   createSelfLede: string;
@@ -1459,7 +1465,7 @@ const WORKSPACE_TR: WorkspaceText = {
   blindDefault:
     'Yeni ilanlarda kör değerlendirme: ilk aşamalarda isim ve iletişim bilgisi gizlenir',
   retentionDays: 'Sonuçlanan başvurular kaç gün saklanır (30–3650)',
-  holidays: 'Tatil günleri',
+  holidays: 'Yaklaşan tatil günleri',
   addHoliday: 'Tatil günü ekle',
   holidayName: 'Adı',
   holidayDate: 'Tarih',
@@ -1559,6 +1565,13 @@ const WORKSPACE_TR: WorkspaceText = {
   spreadTitle: 'Görüşlerin dağılımı',
   publishPromises:
     'Adaylara yanıt sicilimizi kariyer sayfasında göster (en az 5 başvurudan sonra; kişi bilgisi içermez)',
+  hireWithoutOffer: 'Teklifsiz doğrudan işe al',
+  reviewOwed: (job) => `Görüşme değerlendirmeniz bekleniyor · ${job}`,
+  independentShort: 'Diğerlerini görmeden, işin ölçütlerine göre',
+  ledgerEmpty:
+    'Emanet sözleşmeniz, 30/60/90. gün istişareleriniz ve nasihat görüşmeleriniz burada görünür. Henüz kayıt yok; yöneticiniz yazdığında burada okuyup yanıtlarsınız.',
+  hireWithoutOfferHint:
+    'Önerilen yol yazılı tekliftir: aday ücreti ve sözleri okuyup kendisi kabul eder. Doğrudan işe alımda ücret ayrıca tanımlanır.',
   hiringManager: 'İşe alım sorumlusu (gecikenler sabah e-postasıyla ona da gider)',
   hiringManagerIs: (name) => `İşe alım sorumlusu: ${name}`,
   exportAll: 'Tüm verileri indir (JSON)',
@@ -1621,6 +1634,7 @@ const WORKSPACE_TR: WorkspaceText = {
       ],
     },
     done: 'Tamamlandı',
+    doneCount: (done, total) => `${total} adımdan ${done} tanesi tamam`,
   },
   createSelf: 'Kendi kaydımı oluştur',
   createSelfLede:
@@ -1715,7 +1729,7 @@ const WORKSPACE_EN: WorkspaceText = {
   responseDays: 'Answer candidates within this many days (1–30)',
   blindDefault: 'Blind review for new openings: names and contacts hidden in the first stages',
   retentionDays: 'Keep concluded applications this many days (30–3650)',
-  holidays: 'Holidays',
+  holidays: 'Upcoming holidays',
   addHoliday: 'Add a holiday',
   holidayName: 'Name',
   holidayDate: 'Date',
@@ -1816,6 +1830,13 @@ const WORKSPACE_EN: WorkspaceText = {
   spreadTitle: 'How the views spread',
   publishPromises:
     'Show candidates our answer track record on the careers pages (from 5 applications up; no personal data)',
+  hireWithoutOffer: 'Hire directly, without an offer',
+  reviewOwed: (job) => `Your interview review is waiting · ${job}`,
+  independentShort: 'Before seeing the others, on the role’s criteria',
+  ledgerEmpty:
+    'Your covenant, 30/60/90-day check-ins and counsel conversations appear here. Nothing yet; when your manager writes one, you read and answer it here.',
+  hireWithoutOfferHint:
+    'A written offer is the recommended way: the candidate reads the pay and promises and accepts them. Hiring directly, pay is set separately.',
   hiringManager: 'Hiring manager (also gets late answers in the morning email)',
   hiringManagerIs: (name) => `Hiring manager: ${name}`,
   exportAll: 'Download all data (JSON)',
@@ -1878,6 +1899,7 @@ const WORKSPACE_EN: WorkspaceText = {
       ],
     },
     done: 'Done',
+    doneCount: (done, total) => `${done} of ${total} steps done`,
   },
   createSelf: 'Create my record',
   createSelfLede:
