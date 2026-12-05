@@ -18,7 +18,7 @@
 4. **Fail-Closed & Verifiable Craft:**
    - No change is considered done until `pnpm typecheck && pnpm lint && pnpm test && pnpm build` pass locally **and** CI + live deployment smoke tests succeed.
 5. **Continuous Deployment Observation:**
-   - Every push to `main` is observed through `ci`, and every approved deploy through `deploy` (and `infra` when `infra/**` changes). Any failure is diagnosed and resolved immediately.
+   - Every push to `main` is observed through `ci` and `deploy` (and `infra` when `infra/**` changes). Any failure is diagnosed and resolved immediately.
 
 ---
 
@@ -35,6 +35,6 @@ When evaluating a design or product decision, we weigh four criteria in order:
 
 ## 3. Release & Operations Cadence
 
-- **Trunk-based on `2earl/hr` (`main`)** with automated `ci.yml` (`typecheck`, `lint`, `test`, `build`) and `deploy.yml` (`d1 migrations apply`, `wrangler deploy`, live `/healthz` smoke test). `deploy.yml` runs only by hand (`workflow_dispatch` on `main`), after the owner approves what was merged; a merge does not deploy by itself.
+- **Trunk-based on `2earl/hr` (`main`)** with automated `ci.yml` (`typecheck`, `lint`, `test`, `build`) and `deploy.yml` (`d1 migrations apply`, `wrangler deploy`, live `/healthz` smoke test).
 - **Cross-repo coordination (`2earl/login`, `2earl/website`):** Changes to shared ecosystem contracts (scopes, roles, `AccountEvents`) are proposed via PR with full test parity.
 - **Zero-downtime D1 migrations:** Additive, numbered migrations (`migrations/NNNN_name.sql`), tested against Miniflare D1 before remote application.

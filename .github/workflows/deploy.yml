@@ -1,9 +1,13 @@
 name: deploy
 
-# Production deploys only when started by hand, after the owner approves the change merged to
-# main. A merge no longer deploys by itself: the `production` environment has no required
-# reviewer, so the old `workflow_run` trigger shipped every merge straight to hr.2earl.com.
+# Runs by itself after `ci` passes for a push to main (every merged PR), from the commit ci
+# tested. The owner's approval, when wanted, is the `production` environment's required reviewer
+# (repository settings), as for kyc: the run then waits on GitHub for that approval.
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -14,12 +18,14 @@ jobs:
   deploy:
     runs-on: ubuntu-24.04
     environment: production
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

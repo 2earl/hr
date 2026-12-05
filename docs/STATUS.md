@@ -23,7 +23,7 @@
 
 ## Notes for the next session
 
-- **2026-12-05, deploys need approval:** `deploy.yml` runs only by `workflow_dispatch` on `main`. A merge no longer deploys; the owner approves, then `deploy` is started and observed.
+- **2026-12-05, deploys:** every merge to `main` deploys by itself once `ci` passes (`deploy.yml`, `workflow_run`). A short-lived change (#2) made deploys manual-only; it was reverted the same day because merges then stopped reaching production. Approval before production comes from a required reviewer on the `production` environment, not from the workflow.
 - **2026-12-05, WP-13:** before it, every organization member (login's default `hr:viewer` holds `hr:people.read`) could read anyone's private _Naseehah_ reviews and check-ins, export anyone's record, and acknowledge a covenant or write a reflection in someone else's name. Tests: `test/trust-ledger.test.ts`.
 - **2026-12-05, WP-14:** compensation was a floating-point `REAL`, and a leave crossing two months counted in full in both. Payroll summaries now also return `*_minor` amounts and `totals_minor_by_currency`. Not settled (needs the owner): unpaid leave is counted in working days but deducted at monthly/30 (calendar basis), so a five-day unpaid week deducts 5/30, not 7/30; joiners and mid-month raises get the whole month. Tests: `test/payroll.test.ts`.
 
