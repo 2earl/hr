@@ -712,3 +712,279 @@ const HOME_EN: HomeText = {
 export function homeText(lang: Lang): HomeText {
   return lang === 'en' ? HOME_EN : HOME_TR;
 }
+
+/** Console text for people operations, payroll and candidate review (WP-21–23). */
+export interface PeopleOpsText {
+  payrollTab: string;
+  backToPeople: string;
+  open: string;
+  edit: string;
+  manager: string;
+  noManager: string;
+  status: string;
+  onboarding: string;
+  complete: string;
+  done: string;
+  ledger: string;
+  ledgerHidden: string;
+  ownRecordNote: string;
+  recordCovenant: string;
+  recordCheckin: string;
+  recordNaseehah: string;
+  milestone: string;
+  orgKeptQuestion: string;
+  stewardshipNote: string;
+  blockersNote: string;
+  naseehahNote: string;
+  period: string;
+  acknowledgeForOrg: string;
+  personAnswer: string;
+  personAccepted: string;
+  newCompensation: string;
+  orgCommitments: string;
+  confirmClosure: string;
+  awaitingPerson: string;
+  notAnswered: string;
+  dueCheckins: string;
+  dueOn: (date: string) => string;
+  late: string;
+  compensation: string;
+  currency: string;
+  monthlyAmount: string;
+  paymentDay: string;
+  effectiveFrom: string;
+  noCompensation: string;
+  month: string;
+  show: string;
+  downloadCsv: string;
+  person: string;
+  basePay: string;
+  paidLeave: string;
+  unpaidLeave: string;
+  netPayable: string;
+  total: string;
+  noPayroll: string;
+  payrollNote: string;
+  feedback: string;
+  writeReview: string;
+  score: string;
+  recommendation: string;
+  notes: string;
+  observationsHint: string;
+  addTouchpoint: string;
+  context: string;
+  adabSignal: string;
+  promiseKept: string;
+  notApplicable: string;
+  /** Option labels keyed `field.value` (recommendations, Firasah markers, touchpoints). */
+  options: Record<string, string>;
+  /** Field labels for Firasah markers. */
+  markers: Record<
+    'credit_posture' | 'blame_posture' | 'correction_response' | 'ghiba_restraint',
+    string
+  >;
+}
+
+const PEOPLE_OPS_TR: PeopleOpsText = {
+  payrollTab: 'Bordro',
+  backToPeople: '← Ekip',
+  open: 'Aç',
+  edit: 'Bilgileri düzenle',
+  manager: 'Yönetici',
+  noManager: '— yok —',
+  status: 'Durum',
+  onboarding: 'Uyum görevleri',
+  complete: 'Tamamlandı',
+  done: 'Tamamlandı',
+  ledger: 'Emanet kaydı',
+  ledgerHidden: 'Bu kişinin emanet kaydını görme yetkiniz yok.',
+  ownRecordNote:
+    'Kendi kaydınız “Kaydım” sayfasında; kendinize sözleşme ya da nasihat yazamazsınız.',
+  recordCovenant: 'Emanet sözleşmesi yaz',
+  recordCheckin: 'İstişare kaydet',
+  recordNaseehah: 'Nasihat görüşmesi yaz',
+  milestone: 'Dönem',
+  orgKeptQuestion: 'Kurumun görüşü: sözler tutuldu mu?',
+  stewardshipNote: 'Kişinin emanete riayeti',
+  blockersNote: 'Kaldırılan engeller',
+  naseehahNote: 'Nasihat',
+  period: 'Dönem (ör. 2026-H2)',
+  acknowledgeForOrg: 'Kurum adına kabul et',
+  personAnswer: 'Kişinin cevabı',
+  personAccepted: 'Kişi kabul etti',
+  newCompensation: 'Yeni ücret tanımla',
+  orgCommitments: 'Kurumun sözleri',
+  confirmClosure: 'Adaya nazik bir ret mesajı gidecek ve başvurusu arşivlenecek. Devam edilsin mi?',
+  awaitingPerson: 'Kişinin kabulü bekleniyor',
+  notAnswered: 'Kişi henüz cevap vermedi.',
+  dueCheckins: 'Yaklaşan istişareler',
+  dueOn: (date) => `${date} tarihinde`,
+  late: 'gecikti',
+  compensation: 'Ücret',
+  currency: 'Para birimi',
+  monthlyAmount: 'Aylık tutar',
+  paymentDay: 'Ödeme günü (1–28)',
+  effectiveFrom: 'Geçerlilik başlangıcı',
+  noCompensation: 'Ücret bilgisi yok.',
+  month: 'Ay',
+  show: 'Göster',
+  downloadCsv: 'CSV olarak indir',
+  person: 'Kişi',
+  basePay: 'Aylık tutar',
+  paidLeave: 'Ücretli izin',
+  unpaidLeave: 'Ücretsiz izin',
+  netPayable: 'Ödenecek',
+  total: 'Toplam',
+  noPayroll: 'Bu ay için ücret bilgisi olan kimse yok.',
+  payrollNote:
+    'Ücretsiz izin, aylık tutarın otuzda biri üzerinden günlük düşülür. Gecikme faizi ya da ceza uygulanmaz.',
+  feedback: 'Değerlendirmeler',
+  writeReview: 'Değerlendirme yaz',
+  score: 'Puan (1–5)',
+  recommendation: 'Öneri',
+  notes: 'Notlar',
+  observationsHint: 'Gözlemler (isteğe bağlı; adaya asla gösterilmez, puana dönüşmez)',
+  addTouchpoint: 'Temas notu ekle',
+  context: 'Nerede',
+  adabSignal: 'Tavrı',
+  promiseKept: 'Verdiği sözü tuttu mu?',
+  notApplicable: 'Söz konusu değil',
+  options: {
+    'recommendation.strong_yes': 'Kesinlikle evet',
+    'recommendation.yes': 'Evet',
+    'recommendation.neutral': 'Kararsızım',
+    'recommendation.no': 'Hayır',
+    'recommendation.strong_no': 'Kesinlikle hayır',
+    'credit_posture.generous_we': '“Biz” diyor',
+    'credit_posture.balanced': 'Dengeli',
+    'credit_posture.self_centered': 'Ben merkezli',
+    'blame_posture.owns_mistakes': 'Hatasını sahipleniyor',
+    'blame_posture.contextual': 'Bağlamı anlatıyor',
+    'blame_posture.deflects': 'Başkasına yüklüyor',
+    'correction_response.truth_seeking': 'Doğruyu arıyor',
+    'correction_response.defensive': 'Savunmaya geçiyor',
+    'correction_response.sycophantic': 'Hemen hak veriyor',
+    'ghiba_restraint.fair_and_dignified': 'Adil ve vakur',
+    'ghiba_restraint.mild_venting': 'Biraz yakınıyor',
+    'ghiba_restraint.backbiting': 'Gıybet ediyor',
+    'context.coordinator': 'Koordinatörle',
+    'context.scheduling': 'Planlamada',
+    'context.async_commitment': 'Verdiği bir sözde',
+    'context.interview': 'Görüşmede',
+    'context.offer_discussion': 'Teklif görüşmesinde',
+    'adab_signal.humble_respectful': 'Mütevazı ve saygılı',
+    'adab_signal.neutral': 'Olağan',
+    'adab_signal.dismissive_entitled': 'Küçümseyici',
+  },
+  markers: {
+    credit_posture: 'Başarıyı paylaşma',
+    blame_posture: 'Hataya bakış',
+    correction_response: 'Düzeltmeye tepki',
+    ghiba_restraint: 'Gıybetten kaçınma',
+  },
+};
+
+const PEOPLE_OPS_EN: PeopleOpsText = {
+  payrollTab: 'Payroll',
+  backToPeople: '← People',
+  open: 'Open',
+  edit: 'Edit details',
+  manager: 'Manager',
+  noManager: '— none —',
+  status: 'Status',
+  onboarding: 'Onboarding tasks',
+  complete: 'Mark done',
+  done: 'Done',
+  ledger: 'Trust ledger',
+  ledgerHidden: 'You don’t have access to this person’s trust ledger.',
+  ownRecordNote:
+    'Your own record is on “My record”; you can’t write a covenant or counsel for yourself.',
+  recordCovenant: 'Write an Amanah covenant',
+  recordCheckin: 'Record a check-in',
+  recordNaseehah: 'Write a Naseehah conversation',
+  milestone: 'Milestone',
+  orgKeptQuestion: 'The organization’s view: were the promises kept?',
+  stewardshipNote: 'Their stewardship',
+  blockersNote: 'Blockers removed',
+  naseehahNote: 'Counsel',
+  period: 'Period (e.g. 2026-H2)',
+  acknowledgeForOrg: 'Accept for the organization',
+  personAnswer: 'Their answer',
+  personAccepted: 'They accepted',
+  newCompensation: 'Set new pay',
+  orgCommitments: 'The organization’s commitments',
+  confirmClosure:
+    'The candidate will get a kind decline and their application will be archived. Continue?',
+  awaitingPerson: 'Awaiting their acceptance',
+  notAnswered: 'They haven’t answered yet.',
+  dueCheckins: 'Check-ins coming up',
+  dueOn: (date) => `on ${date}`,
+  late: 'late',
+  compensation: 'Pay',
+  currency: 'Currency',
+  monthlyAmount: 'Monthly amount',
+  paymentDay: 'Payment day (1–28)',
+  effectiveFrom: 'Effective from',
+  noCompensation: 'No pay on record.',
+  month: 'Month',
+  show: 'Show',
+  downloadCsv: 'Download CSV',
+  person: 'Person',
+  basePay: 'Monthly amount',
+  paidLeave: 'Paid leave',
+  unpaidLeave: 'Unpaid leave',
+  netPayable: 'Payable',
+  total: 'Total',
+  noPayroll: 'No one has pay on record for this month.',
+  payrollNote:
+    'Unpaid leave is deducted at a thirtieth of the monthly amount per day. No late fees or penalties.',
+  feedback: 'Reviews',
+  writeReview: 'Write a review',
+  score: 'Score (1–5)',
+  recommendation: 'Recommendation',
+  notes: 'Notes',
+  observationsHint:
+    'Observations (optional; never shown to the candidate, never turned into a score)',
+  addTouchpoint: 'Add a touchpoint note',
+  context: 'Where',
+  adabSignal: 'Manner',
+  promiseKept: 'Did they keep their word?',
+  notApplicable: 'Not applicable',
+  options: {
+    'recommendation.strong_yes': 'Strong yes',
+    'recommendation.yes': 'Yes',
+    'recommendation.neutral': 'Undecided',
+    'recommendation.no': 'No',
+    'recommendation.strong_no': 'Strong no',
+    'credit_posture.generous_we': 'Says “we”',
+    'credit_posture.balanced': 'Balanced',
+    'credit_posture.self_centered': 'Self-centred',
+    'blame_posture.owns_mistakes': 'Owns mistakes',
+    'blame_posture.contextual': 'Explains the context',
+    'blame_posture.deflects': 'Deflects',
+    'correction_response.truth_seeking': 'Seeks the truth',
+    'correction_response.defensive': 'Defensive',
+    'correction_response.sycophantic': 'Agrees at once',
+    'ghiba_restraint.fair_and_dignified': 'Fair and dignified',
+    'ghiba_restraint.mild_venting': 'Vents a little',
+    'ghiba_restraint.backbiting': 'Backbites',
+    'context.coordinator': 'With a coordinator',
+    'context.scheduling': 'Scheduling',
+    'context.async_commitment': 'A promise they made',
+    'context.interview': 'Interview',
+    'context.offer_discussion': 'Offer discussion',
+    'adab_signal.humble_respectful': 'Humble and respectful',
+    'adab_signal.neutral': 'Ordinary',
+    'adab_signal.dismissive_entitled': 'Dismissive',
+  },
+  markers: {
+    credit_posture: 'Sharing credit',
+    blame_posture: 'Owning mistakes',
+    correction_response: 'Response to correction',
+    ghiba_restraint: 'Restraint from backbiting',
+  },
+};
+
+export function peopleOpsText(lang: Lang): PeopleOpsText {
+  return lang === 'en' ? PEOPLE_OPS_EN : PEOPLE_OPS_TR;
+}

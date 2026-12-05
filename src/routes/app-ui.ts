@@ -4,7 +4,15 @@ import { systemClock } from '../adapters/system';
 import { holds, isOrgMember, organizationsOf } from '../authz';
 import { escHtml, renderPage } from '../brand';
 import type { HrPermission } from '../domain/authz-manifest';
-import { ASYMMETRIC_PROMPTS } from '../domain/firasah';
+import {
+  ADAB_SIGNALS,
+  ASYMMETRIC_PROMPTS,
+  BLAME_POSTURES,
+  CORRECTION_RESPONSES,
+  CREDIT_POSTURES,
+  GHIBA_RESTRAINTS,
+  TOUCHPOINT_CONTEXTS,
+} from '../domain/firasah';
 import {
   canTransitionCandidateStage,
   EMPLOYMENT_TYPES,
@@ -15,9 +23,28 @@ import {
   isSlaOverdue,
   redactCandidateForBlindReview,
 } from '../domain/stewardship';
+import {
+  canAcknowledgeCovenant,
+  canReadLedger,
+  canReadNaseehah,
+  canRecordAbout,
+  dueCheckins,
+  ledgerCapacities,
+} from '../domain/trust-ledger';
+import { isValidMonth } from '../domain/payroll';
 import type { CandidateStage } from '../domain/types';
 import type { AppEnv } from '../http';
-import { type ConsoleText, consoleText, type Dictionary, type Lang, pickLang, t } from '../i18n';
+import {
+  type ConsoleText,
+  consoleText,
+  type Dictionary,
+  type Lang,
+  type PeopleOpsText,
+  peopleOpsText,
+  pickLang,
+  t,
+} from '../i18n';
+import { loadPayrollSummary } from './org';
 
 /**
  * The signed-in console (WP-15). Every tab is shown only when login allows it (fail closed: if
@@ -36,7 +63,7 @@ interface SessionRow {
   expires_at: number;
 }
 
-type Tab = 'me' | 'jobs' | 'people' | 'leave' | 'audit';
+type Tab = 'me' | 'jobs' | 'people' | 'leave' | 'payroll' | 'audit';
 
 const CONSOLE_PERMISSIONS: readonly HrPermission[] = [
   'hr:jobs.read',
@@ -49,12 +76,14 @@ const CONSOLE_PERMISSIONS: readonly HrPermission[] = [
   'hr:leave.write',
   'hr:leave.approve',
   'hr:audit.read',
+  'hr:org.admin',
 ];
 
 const STAFF_TABS: readonly { tab: Exclude<Tab, 'me'>; permission: HrPermission }[] = [
   { tab: 'jobs', permission: 'hr:jobs.read' },
   { tab: 'people', permission: 'hr:people.read' },
   { tab: 'leave', permission: 'hr:leave.read' },
+  { tab: 'payroll', permission: 'hr:org.admin' },
   { tab: 'audit', permission: 'hr:audit.read' },
 ];
 
@@ -164,6 +193,7 @@ appUiRoutes.get('/app', async (c) => {
   const lang = pickLang(queryLang ?? c.req.header('accept-language'));
   const dict = t(lang);
   const text = consoleText(lang);
+  const ops = peopleOpsText(lang);
   let orgId = session.org_id;
   c.header('cache-control', 'no-store');
 
@@ -243,16 +273,30 @@ appUiRoutes.get('/app', async (c) => {
       ? await renderCandidates(c.env.DB, org, c.req.query('job') ?? '', text, lang, can, now)
       : `<section class="card"><p>${escHtml(text.forbiddenTab)}</p></section>`;
     if (!can.has('hr:candidates.read')) status = 403;
+  } else if (tab === 'people' && c.req.query('person')) {
+    contentHtml = await renderPerson(
+      c.env.DB,
+      org,
+      c.req.query('person') ?? '',
+      text,
+      ops,
+      dict,
+      lang,
+      can,
+      session.user_id,
+    );
+  } else if (tab === 'payroll') {
+    contentHtml = await renderPayroll(c.env.DB, org, c.req.query('month'), ops, dict, lang);
   } else {
     contentHtml = await renderStaffTab(c.env.DB, org, tab, text, dict, lang, can, session.user_id);
   }
 
-  const order: Tab[] = ['me', 'jobs', 'people', 'leave', 'audit'];
+  const order: Tab[] = ['me', 'jobs', 'people', 'leave', 'payroll', 'audit'];
   const nav = order
     .filter((k) => allowed.has(k))
     .map(
       (k) =>
-        `<a class="badge" style="margin-right:0.5rem;text-decoration:none;${tab === k ? 'border-color:var(--action);font-weight:600' : ''}" href="/app?tab=${k}${langParam}"${tab === k ? ' aria-current="page"' : ''}>${escHtml(text.tabs[k])}</a>`,
+        `<a class="badge" style="margin-right:0.5rem;text-decoration:none;${tab === k ? 'border-color:var(--action);font-weight:600' : ''}" href="/app?tab=${k}${langParam}"${tab === k ? ' aria-current="page"' : ''}>${escHtml(k === 'payroll' ? ops.payrollTab : text.tabs[k])}</a>`,
     )
     .join('');
 
@@ -294,6 +338,8 @@ interface FormSpec {
   bool?: string;
   number?: string;
   quiet?: boolean;
+  /** Asked before sending (for acts that close something). */
+  confirm?: string;
 }
 
 /** A `<form data-api>` handled by `/assets/forms.js`; the API it posts to decides again. */
@@ -305,6 +351,7 @@ function apiForm(f: FormSpec): string {
     f.extra ? `data-extra="${escHtml(JSON.stringify(f.extra))}"` : '',
     f.bool ? `data-bool="${f.bool}"` : '',
     f.number ? `data-number="${f.number}"` : '',
+    f.confirm ? `data-confirm="${escHtml(f.confirm)}"` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -345,7 +392,7 @@ const STAGES: readonly CandidateStage[] = ['applied', 'meet_first', 'interview',
 async function renderStaffTab(
   db: D1Database,
   org: OrgRow,
-  tab: Exclude<Tab, 'me'>,
+  tab: Exclude<Tab, 'me' | 'payroll'>,
   text: ConsoleText,
   dict: Dictionary,
   lang: Lang,
@@ -359,13 +406,54 @@ async function renderStaffTab(
   const langParam = lang === 'en' ? '&lang=en' : '';
 
   if (tab === 'people') {
-    const rows = await db
-      .prepare(
-        'SELECT full_name, title, department, status FROM people WHERE org_id = ? ORDER BY full_name ASC LIMIT 200',
+    const ops = peopleOpsText(lang);
+    const [rowsRes, checkinsRes] = await db.batch([
+      db
+        .prepare(
+          `SELECT p.id, p.full_name, p.title, p.department, p.status, p.start_date, m.user_id AS manager_user_id
+           FROM people p LEFT JOIN people m ON m.id = p.manager_id AND m.org_id = p.org_id
+           WHERE p.org_id = ? ORDER BY p.full_name ASC LIMIT 500`,
+        )
+        .bind(orgId),
+      db
+        .prepare(
+          "SELECT person_id, milestone FROM shura_checkins WHERE org_id = ? AND milestone != 'periodic'",
+        )
+        .bind(orgId),
+    ]);
+    const rows = (rowsRes?.results ?? []) as {
+      id: string;
+      full_name: string;
+      title: string;
+      department: string;
+      status: string;
+      start_date: string;
+      manager_user_id: string | null;
+    }[];
+    const recorded = new Map<string, Set<string>>();
+    for (const r of (checkinsRes?.results ?? []) as { person_id: string; milestone: string }[]) {
+      const set = recorded.get(r.person_id) ?? new Set<string>();
+      set.add(r.milestone);
+      recorded.set(r.person_id, set);
+    }
+    const steward = can.has('hr:people.write');
+    const today = new Date(systemClock.now() * 1000).toISOString().slice(0, 10);
+    // Check-ins owed: to stewards for everyone, to a manager for their own reports.
+    const due = rows
+      .filter((p) => p.status !== 'terminated' && (steward || p.manager_user_id === userId))
+      .flatMap((p) =>
+        dueCheckins(p.start_date, today, recorded.get(p.id) ?? new Set()).map((d) => ({ p, d })),
       )
-      .bind(orgId)
-      .all<{ full_name: string; title: string; department: string; status: string }>();
-    const form = can.has('hr:people.write')
+      .sort((a, b) => (a.d.due < b.d.due ? -1 : 1));
+    const dueHtml = due.length
+      ? `<section class="card"><h3>${escHtml(ops.dueCheckins)}</h3>${due
+          .map(
+            ({ p, d }) =>
+              `<p><a href="/app?tab=people&person=${encodeURIComponent(p.id)}${langParam}">${escHtml(p.full_name)}</a> · ${label(text, d.milestone)} ${escHtml(ops.dueOn(d.due))}${d.late ? ` <span class="sla-late">${escHtml(ops.late)}</span>` : ''}</p>`,
+          )
+          .join('')}</section>`
+      : '';
+    const form = steward
       ? `<details class="card"><summary>${escHtml(text.addPerson)}</summary>${apiForm({
           api: `${api}/people`,
           submit: text.save,
@@ -383,15 +471,15 @@ async function renderStaffTab(
             ${input('user_id', text.loginUserId, 'text', 'maxlength="80"', text.loginUserIdHint)}`,
         })}</details>`
       : '';
-    const list = rows.results.length
-      ? rows.results
+    const list = rows.length
+      ? rows
           .map(
             (p) =>
-              `<div class="card"><strong>${escHtml(p.full_name)}</strong> · <span class="muted">${escHtml(p.title)}${p.department ? ` (${escHtml(p.department)})` : ''}</span> <span class="badge">${label(text, p.status)}</span></div>`,
+              `<div class="card"><a href="/app?tab=people&person=${encodeURIComponent(p.id)}${langParam}"><strong>${escHtml(p.full_name)}</strong></a> · <span class="muted">${escHtml(p.title)}${p.department ? ` (${escHtml(p.department)})` : ''}</span> <span class="badge">${label(text, p.status)}</span></div>`,
           )
           .join('')
       : empty;
-    return form + list;
+    return dueHtml + form + list;
   }
 
   if (tab === 'leave') {
@@ -642,6 +730,117 @@ async function renderCandidates(
     // Overdue first: they have waited longest for an answer.
     .sort((a, b) => Number(b.overdue) - Number(a.overdue));
 
+  // Reviews and touchpoints, shown only to those who may read candidates (human shura only).
+  const ops = peopleOpsText(lang);
+  const fbRows = await db
+    .prepare(
+      `SELECT f.candidate_id, f.stage, f.score, f.recommendation, f.notes, f.credit_posture,
+              f.blame_posture, f.correction_response, f.ghiba_restraint, f.created_at
+       FROM candidate_feedback f JOIN candidates c ON c.id = f.candidate_id AND c.org_id = f.org_id
+       WHERE f.org_id = ? AND c.job_id = ? ORDER BY f.created_at DESC`,
+    )
+    .bind(org.id, job.id)
+    .all<{
+      candidate_id: string;
+      stage: string;
+      score: number;
+      recommendation: string;
+      notes: string;
+      credit_posture: string | null;
+      blame_posture: string | null;
+      correction_response: string | null;
+      ghiba_restraint: string | null;
+      created_at: number;
+    }>();
+  const byCandidate = new Map<string, typeof fbRows.results>();
+  for (const f of fbRows.results) {
+    const list = byCandidate.get(f.candidate_id) ?? [];
+    list.push(f);
+    byCandidate.set(f.candidate_id, list);
+  }
+  const markerKeys = [
+    ['credit_posture', CREDIT_POSTURES],
+    ['blame_posture', BLAME_POSTURES],
+    ['correction_response', CORRECTION_RESPONSES],
+    ['ghiba_restraint', GHIBA_RESTRAINTS],
+  ] as const;
+  const opt = (k: string) => escHtml(ops.options[k] ?? k);
+  const reviewBlock = (candidateId: string, stage: string): string => {
+    const reviews = byCandidate.get(candidateId) ?? [];
+    const listHtml = reviews
+      .map(
+        (
+          f,
+        ) => `<div class="notice" style="margin-bottom:0.5rem"><strong>${opt(`recommendation.${f.recommendation}`)}</strong> · ${f.score}/5 · <span class="muted">${escHtml(words[f.stage] ?? f.stage)} · ${day(f.created_at)}</span>
+          ${f.notes ? `<p style="white-space:pre-line;margin:0.4rem 0 0">${escHtml(f.notes)}</p>` : ''}
+          <p class="muted" style="margin:0.4rem 0 0">${markerKeys
+            .flatMap(([k]) => {
+              const v = f[k];
+              return v ? [opt(`${k}.${v}`)] : [];
+            })
+            .join(' · ')}</p></div>`,
+      )
+      .join('');
+    const forms = writer
+      ? `${apiForm({
+          api: `${api}/${encodeURIComponent(candidateId)}/feedback`,
+          submit: ops.writeReview,
+          error: text.saveFailed,
+          number: 'score',
+          extra: { stage },
+          inner: `<div class="row">${select(
+            'recommendation',
+            ops.recommendation,
+            (['strong_yes', 'yes', 'neutral', 'no', 'strong_no'] as const).map(
+              (k): [string, string] => [k, ops.options[`recommendation.${k}`] ?? k],
+            ),
+          )}${input('score', ops.score, 'number', 'required min="1" max="5" step="1"')}</div>
+            <label class="field"><span>${escHtml(ops.notes)}</span><textarea name="notes" maxlength="5000" rows="3"></textarea></label>
+            <p class="muted">${escHtml(ops.observationsHint)}</p>
+            <div class="row">${markerKeys
+              .map(([k, values]) =>
+                selectWith(
+                  k,
+                  ops.markers[k],
+                  [
+                    ['', '—'],
+                    ...values.map((v): [string, string] => [v, ops.options[`${k}.${v}`] ?? v]),
+                  ],
+                  '',
+                ),
+              )
+              .join('')}</div>`,
+        })}
+        <details><summary>${escHtml(ops.addTouchpoint)}</summary>${apiForm({
+          api: `${api}/${encodeURIComponent(candidateId)}/touchpoints`,
+          submit: text.save,
+          error: text.saveFailed,
+          bool: 'promise_kept',
+          inner: `<div class="row">${select(
+            'context',
+            ops.context,
+            TOUCHPOINT_CONTEXTS.map((v): [string, string] => [v, ops.options[`context.${v}`] ?? v]),
+          )}${select(
+            'adab_signal',
+            ops.adabSignal,
+            ADAB_SIGNALS.map((v): [string, string] => [v, ops.options[`adab_signal.${v}`] ?? v]),
+          )}${selectWith(
+            'promise_kept',
+            ops.promiseKept,
+            [
+              ['', ops.notApplicable],
+              ['true', text.yes],
+              ['false', text.notYet],
+            ],
+            '',
+          )}</div>
+            <label class="field"><span>${escHtml(ops.notes)}</span><textarea name="note" maxlength="2000" rows="2"></textarea></label>`,
+        })}</details>`
+      : '';
+    if (!listHtml && !forms) return '';
+    return `<details><summary>${escHtml(ops.feedback)} (${reviews.length})</summary>${listHtml}${forms}</details>`;
+  };
+
   const list = candidates.length
     ? candidates
         .map(({ cand, overdue }) => {
@@ -668,7 +867,8 @@ async function renderCandidates(
                     extra: { kind: k, lang },
                     submit: words[k] ?? k,
                     error: text.saveFailed,
-                    quiet: k !== 'dignified_closure',
+                    quiet: true,
+                    ...(k === 'dignified_closure' ? { confirm: ops.confirmClosure } : {}),
                   }),
                 ).join('')
               : '';
@@ -686,6 +886,7 @@ async function renderCandidates(
             ${cand.meet_first_note ? `<p style="white-space:pre-line">${escHtml(cand.meet_first_note)}</p>` : ''}
             ${moves ? `<div class="inline-forms"><span class="muted">${escHtml(text.moveTo)}</span>${moves}</div>` : ''}
             ${replies ? `<div class="inline-forms"><span class="muted">${escHtml(text.reply)}</span>${replies}</div>` : ''}
+            ${reviewBlock(cand.id, cand.stage)}
           </article>`;
         })
         .join('')
@@ -934,3 +1135,376 @@ async function renderMyRecord(
     ${leaveForm}
     ${requestRows.length ? `<h2>${escHtml(text.myRequests)}</h2>${requestHtml}` : ''}`;
 }
+
+const CURRENCY_OPTIONS = ['TRY', 'EUR', 'USD', 'GBP'] as const;
+
+const money = (minor: number, currency: string, lang: Lang) =>
+  new Intl.NumberFormat(lang === 'en' ? 'en-GB' : 'tr-TR', {
+    style: 'currency',
+    currency,
+  }).format(minor / 100);
+
+/** One person: profile, onboarding, trust ledger (by the WP-13 rules) and pay (`hr:org.admin`). */
+async function renderPerson(
+  db: D1Database,
+  org: OrgRow,
+  personId: string,
+  text: ConsoleText,
+  ops: PeopleOpsText,
+  dict: Dictionary,
+  lang: Lang,
+  can: ReadonlySet<HrPermission>,
+  userId: string,
+): Promise<string> {
+  const langParam = lang === 'en' ? '&lang=en' : '';
+  const back = `<p><a href="/app?tab=people${langParam}">${escHtml(ops.backToPeople)}</a></p>`;
+  const person = await db
+    .prepare(
+      `SELECT p.id, p.full_name, p.email, p.title, p.department, p.employment_type, p.status,
+              p.start_date, p.user_id, p.manager_id, m.full_name AS manager_name, m.user_id AS manager_user_id
+       FROM people p LEFT JOIN people m ON m.id = p.manager_id AND m.org_id = p.org_id
+       WHERE p.id = ? AND p.org_id = ?`,
+    )
+    .bind(personId, org.id)
+    .first<{
+      id: string;
+      full_name: string;
+      email: string;
+      title: string;
+      department: string;
+      employment_type: string;
+      status: string;
+      start_date: string;
+      user_id: string | null;
+      manager_id: string | null;
+      manager_name: string | null;
+      manager_user_id: string | null;
+    }>();
+  if (!person) return `${back}<p class="muted">${escHtml(text.empty.people)}</p>`;
+
+  const api = `/v1/orgs/${encodeURIComponent(org.id)}/people/${encodeURIComponent(person.id)}`;
+  const steward = can.has('hr:people.write');
+  const caps = ledgerCapacities(
+    { subjectId: userId, isUser: true, holdsPeopleWrite: steward },
+    { userId: person.user_id, managerUserId: person.manager_user_id },
+  );
+  const words = dict as unknown as Record<string, string>;
+
+  const [tasks, others, covenants, checkins, reviews, terms] = await db.batch([
+    db
+      .prepare(
+        'SELECT id, title, category, completed_at FROM onboarding_tasks WHERE org_id = ? AND person_id = ? ORDER BY created_at ASC',
+      )
+      .bind(org.id, person.id),
+    db
+      .prepare(
+        "SELECT id, full_name FROM people WHERE org_id = ? AND id != ? AND status != 'terminated' ORDER BY full_name ASC LIMIT 500",
+      )
+      .bind(org.id, person.id),
+    db
+      .prepare(
+        'SELECT * FROM amanah_covenants WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
+      )
+      .bind(org.id, person.id),
+    db
+      .prepare(
+        'SELECT * FROM shura_checkins WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
+      )
+      .bind(org.id, person.id),
+    db
+      .prepare(
+        'SELECT * FROM naseehah_reviews WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
+      )
+      .bind(org.id, person.id),
+    db
+      .prepare(
+        'SELECT currency, monthly_amount_minor, payment_day, effective_from FROM compensation_terms WHERE org_id = ? AND person_id = ? ORDER BY effective_from DESC',
+      )
+      .bind(org.id, person.id),
+  ]);
+
+  // Profile and edit form.
+  const managerOptions: [string, string][] = [
+    ['', ops.noManager],
+    ...((others?.results ?? []) as { id: string; full_name: string }[]).map(
+      (o): [string, string] => [o.id, o.full_name],
+    ),
+  ];
+  const profile = `<section class="card">
+    <h2 style="margin-top:0">${escHtml(person.full_name)}</h2>
+    <p class="muted">${escHtml(person.title)}${person.department ? ` · ${escHtml(person.department)}` : ''} · ${escHtml(words[person.employment_type === 'contractor' ? 'contract' : person.employment_type] ?? person.employment_type)} · ${label(text, person.status)}</p>
+    <p class="muted">${escHtml(person.email)} · ${escHtml(text.startDate)}: ${escHtml(person.start_date)}${person.manager_name ? ` · ${escHtml(ops.manager)}: ${escHtml(person.manager_name)}` : ''}</p>
+    ${
+      steward
+        ? `<details><summary>${escHtml(ops.edit)}</summary>${apiForm({
+            api,
+            method: 'PATCH',
+            submit: text.save,
+            error: text.saveFailed,
+            inner: `<div class="row">${input('title', text.title, 'text', `maxlength="120" value="${escHtml(person.title)}"`)}${input('department', text.department, 'text', `maxlength="80" value="${escHtml(person.department)}"`)}</div>
+              <div class="row">${selectWith('manager_id', ops.manager, managerOptions, person.manager_id ?? '')}${selectWith(
+                'status',
+                ops.status,
+                (['onboarding', 'active', 'on_leave', 'offboarding', 'terminated'] as const).map(
+                  (k): [string, string] => [k, text.labels[k] ?? k],
+                ),
+                person.status,
+              )}</div>
+              ${input('user_id', text.loginUserId, 'text', `maxlength="80" value="${escHtml(person.user_id ?? '')}"`, text.loginUserIdHint)}`,
+          })}</details>`
+        : ''
+    }
+  </section>`;
+
+  // Onboarding.
+  const taskRows = (tasks?.results ?? []) as {
+    id: string;
+    title: string;
+    completed_at: number | null;
+  }[];
+  const onboarding = taskRows.length
+    ? `<section class="card"><h3>${escHtml(ops.onboarding)}</h3>${taskRows
+        .map(
+          (t) =>
+            `<div class="inline-forms"><span>${t.completed_at ? '✓' : '○'} ${escHtml(t.title)}</span>${
+              t.completed_at
+                ? `<span class="muted">${escHtml(ops.done)} · ${day(t.completed_at)}</span>`
+                : steward
+                  ? apiForm({
+                      api: `${api}/onboarding/${encodeURIComponent(t.id)}/complete`,
+                      submit: ops.complete,
+                      error: text.saveFailed,
+                      quiet: true,
+                    })
+                  : ''
+            }</div>`,
+        )
+        .join('')}</section>`
+    : '';
+
+  // Trust ledger.
+  let ledger: string;
+  if (caps.self) {
+    ledger = `<section class="card"><p>${escHtml(ops.ownRecordNote)} <a href="/app?tab=me${langParam}">${escHtml(text.tabs.me)}</a></p></section>`;
+  } else if (!canReadLedger(caps)) {
+    ledger = `<section class="card"><p class="muted">${escHtml(ops.ledgerHidden)}</p></section>`;
+  } else {
+    const covRows = (covenants?.results ?? []) as {
+      id: string;
+      role_stewardship: string;
+      working_norms: string;
+      org_commitments: string;
+      manager_acknowledged_at: number | null;
+      person_acknowledged_at: number | null;
+      created_at: number;
+    }[];
+    const chkRows = (checkins?.results ?? []) as {
+      milestone: string;
+      org_kept_promises: number;
+      person_org_kept_promises: number | null;
+      person_note: string;
+      person_responded_at: number | null;
+      person_stewardship_note: string;
+      blockers_removed_note: string;
+      naseehah_note: string;
+      created_at: number;
+    }[];
+    const reviewRows = (
+      (reviews?.results ?? []) as {
+        author_id: string;
+        period: string;
+        quwwah_growth: string;
+        amanah_stewardship: string;
+        support_needed: string;
+        person_reflection: string;
+        acknowledged_at: number | null;
+      }[]
+    ).filter((r) =>
+      canReadNaseehah(caps, { subjectId: userId, isUser: true, holdsPeopleWrite: steward }, r),
+    );
+
+    const covHtml = covRows
+      .map(
+        (cv) => `<article class="card"><p class="muted">${day(cv.created_at)}</p>
+          ${field(text.roleStewardship, cv.role_stewardship)}
+          ${field(text.workingNorms, cv.working_norms)}
+          ${field(ops.orgCommitments, cv.org_commitments)}
+          <p><span class="badge">${escHtml(cv.person_acknowledged_at ? `${ops.personAccepted} · ${day(cv.person_acknowledged_at)}` : ops.awaitingPerson)}</span>
+          ${cv.manager_acknowledged_at ? `<span class="badge">${escHtml(text.managerAccepted)} · ${day(cv.manager_acknowledged_at)}</span>` : ''}</p>
+          ${
+            !cv.manager_acknowledged_at && canAcknowledgeCovenant(caps, 'manager')
+              ? apiForm({
+                  api: `${api}/covenants/${encodeURIComponent(cv.id)}/acknowledge`,
+                  extra: { party: 'manager' },
+                  submit: ops.acknowledgeForOrg,
+                  error: text.saveFailed,
+                  quiet: true,
+                })
+              : ''
+          }</article>`,
+      )
+      .join('');
+    const chkHtml = chkRows
+      .map(
+        (
+          ck,
+        ) => `<article class="card"><p><span class="badge">${label(text, ck.milestone)}</span> <span class="muted">${day(ck.created_at)}</span></p>
+          <p><strong>${escHtml(text.orgView)}</strong><br />${escHtml(ck.org_kept_promises ? text.orgKept : text.orgNotKept)}</p>
+          ${field(ops.stewardshipNote, ck.person_stewardship_note)}${field(ops.blockersNote, ck.blockers_removed_note)}${field(ops.naseehahNote, ck.naseehah_note)}
+          <p><strong>${escHtml(ops.personAnswer)}</strong><br />${
+            ck.person_responded_at !== null
+              ? `${escHtml(ck.person_org_kept_promises ? text.orgKept : text.orgNotKept)}${ck.person_note ? ` — ${escHtml(ck.person_note)}` : ''}`
+              : `<span class="muted">${escHtml(ops.notAnswered)}</span>`
+          }</p></article>`,
+      )
+      .join('');
+    const revHtml = reviewRows
+      .map(
+        (rv) => `<article class="card"><p><span class="badge">${escHtml(rv.period)}</span></p>
+          ${field(text.quwwahGrowth, rv.quwwah_growth)}${field(text.amanahStewardship, rv.amanah_stewardship)}${field(text.supportNeeded, rv.support_needed)}
+          ${rv.acknowledged_at ? field(ops.personAnswer, rv.person_reflection) || `<span class="badge">${escHtml(text.markRead)} · ${day(rv.acknowledged_at)}</span>` : `<p class="muted">${escHtml(ops.notAnswered)}</p>`}</article>`,
+      )
+      .join('');
+
+    const forms =
+      steward && canRecordAbout(caps)
+        ? `<details class="card"><summary>${escHtml(ops.recordCovenant)}</summary>${apiForm({
+            api: `${api}/covenants`,
+            submit: text.save,
+            error: text.saveFailed,
+            inner: ['role_stewardship', 'working_norms', 'org_commitments']
+              .map(
+                (n, i) =>
+                  `<label class="field"><span>${escHtml([text.roleStewardship, text.workingNorms, ops.orgCommitments][i] ?? n)}</span><textarea name="${n}" required minlength="5" maxlength="4000" rows="3"></textarea></label>`,
+              )
+              .join(''),
+          })}</details>
+          <details class="card"><summary>${escHtml(ops.recordCheckin)}</summary>${apiForm({
+            api: `${api}/checkins`,
+            submit: text.save,
+            error: text.saveFailed,
+            bool: 'org_kept_promises',
+            inner: `${select(
+              'milestone',
+              ops.milestone,
+              (['day_30', 'day_60', 'day_90', 'periodic'] as const).map((k): [string, string] => [
+                k,
+                text.labels[k] ?? k,
+              ]),
+            )}
+              <fieldset style="border:none;padding:0;margin:0 0 0.75rem"><legend>${escHtml(ops.orgKeptQuestion)}</legend>
+                <label><input type="radio" name="org_kept_promises" value="true" required /> ${escHtml(text.yes)}</label>
+                <label style="margin-left:1rem"><input type="radio" name="org_kept_promises" value="false" /> ${escHtml(text.notYet)}</label></fieldset>
+              ${textarea('person_stewardship_note', ops.stewardshipNote)}${textarea('blockers_removed_note', ops.blockersNote)}${textarea('naseehah_note', ops.naseehahNote)}`,
+          })}</details>
+          <details class="card"><summary>${escHtml(ops.recordNaseehah)}</summary>${apiForm({
+            api: `${api}/naseehah`,
+            submit: text.save,
+            error: text.saveFailed,
+            inner: `${input('period', ops.period, 'text', 'required minlength="2" maxlength="40"')}
+              <label class="field"><span>${escHtml(text.quwwahGrowth)}</span><textarea name="quwwah_growth" required minlength="5" maxlength="4000" rows="3"></textarea></label>
+              <label class="field"><span>${escHtml(text.amanahStewardship)}</span><textarea name="amanah_stewardship" required minlength="5" maxlength="4000" rows="3"></textarea></label>
+              ${textarea('support_needed', text.supportNeeded)}`,
+          })}</details>`
+        : '';
+    const none = `<p class="muted">${escHtml(text.nothingYet)}</p>`;
+    ledger = `<h2>${escHtml(ops.ledger)}</h2>${forms}
+      <h3>${escHtml(text.covenants)}</h3>${covHtml || none}
+      <h3>${escHtml(text.checkins)}</h3>${chkHtml || none}
+      <h3>${escHtml(text.naseehah)}</h3>${revHtml || none}`;
+  }
+
+  // Pay (organization admins only).
+  let pay = '';
+  if (can.has('hr:org.admin')) {
+    const termRows = (terms?.results ?? []) as {
+      currency: string;
+      monthly_amount_minor: number;
+      payment_day: number;
+      effective_from: string;
+    }[];
+    pay = `<section class="card"><h3>${escHtml(ops.compensation)}</h3>${
+      termRows.length
+        ? termRows
+            .map(
+              (tr) =>
+                `<p>${escHtml(money(tr.monthly_amount_minor, tr.currency, lang))} · ${escHtml(ops.paymentDay)}: ${tr.payment_day} · ${escHtml(ops.effectiveFrom)}: ${escHtml(tr.effective_from)}</p>`,
+            )
+            .join('')
+        : `<p class="muted">${escHtml(ops.noCompensation)}</p>`
+    }<details><summary>${escHtml(ops.newCompensation)}</summary>${apiForm({
+      api: `${api}/compensation`,
+      submit: text.save,
+      error: text.saveFailed,
+      number: 'monthly_amount,payment_day',
+      inner: `<div class="row">${select(
+        'currency',
+        ops.currency,
+        CURRENCY_OPTIONS.map((k): [string, string] => [k, k]),
+      )}${input('monthly_amount', ops.monthlyAmount, 'number', 'required min="0" max="10000000" step="0.01"')}${input('payment_day', ops.paymentDay, 'number', 'required min="1" max="28" step="1" value="1"')}${input('effective_from', ops.effectiveFrom, 'date')}</div>`,
+    })}</details></section>`;
+  }
+
+  return `${back}${profile}${onboarding}${pay}${ledger}`;
+}
+
+/** The month's payroll summary, with a CSV download (`hr:org.admin`). */
+async function renderPayroll(
+  db: D1Database,
+  org: OrgRow,
+  requestedMonth: string | undefined,
+  ops: PeopleOpsText,
+  dict: Dictionary,
+  lang: Lang,
+): Promise<string> {
+  const month =
+    requestedMonth && isValidMonth(requestedMonth)
+      ? requestedMonth
+      : new Date(systemClock.now() * 1000).toISOString().slice(0, 7);
+  const summary = await loadPayrollSummary(db, org.id, month);
+  const words = dict as unknown as Record<string, string>;
+  const csv = `/v1/orgs/${encodeURIComponent(org.id)}/payroll/summary.csv?month=${month}`;
+  const picker = `<form method="get" action="/app" class="inline-forms card">
+      <input type="hidden" name="tab" value="payroll" />${lang === 'en' ? '<input type="hidden" name="lang" value="en" />' : ''}
+      <label>${escHtml(ops.month)} <input type="month" name="month" value="${month}" style="width:auto" /></label>
+      <button class="btn-quiet" type="submit">${escHtml(ops.show)}</button>
+      <a href="${csv}" download="payroll-${month}.csv">${escHtml(ops.downloadCsv)}</a>
+    </form>`;
+  if (!summary.entries.length) {
+    return `${picker}<p class="muted">${escHtml(ops.noPayroll)}</p>`;
+  }
+  const rows = summary.entries
+    .map(
+      (e) =>
+        `<tr><td>${escHtml(e.full_name)}<br /><span class="muted">${escHtml(words[e.employment_type === 'contractor' ? 'contract' : e.employment_type] ?? e.employment_type)}</span></td>
+        <td style="text-align:right">${escHtml(money(e.base_amount_minor, e.currency, lang))}</td>
+        <td style="text-align:right">${e.paid_leave_days}</td><td style="text-align:right">${e.unpaid_leave_days}</td>
+        <td style="text-align:right"><strong>${escHtml(money(e.net_payable_minor, e.currency, lang))}</strong></td>
+        <td style="text-align:right">${e.payment_day}</td></tr>`,
+    )
+    .join('');
+  const totals = Object.entries(summary.totals_minor_by_currency)
+    .map(([cur, minor]) => escHtml(money(minor, cur, lang)))
+    .join(' · ');
+  return `${picker}<div class="card" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+      <caption class="muted" style="text-align:left;margin-bottom:0.5rem">${escHtml(month)}</caption>
+      <thead><tr><th scope="col" style="text-align:left">${escHtml(ops.person)}</th><th scope="col" style="text-align:right">${escHtml(ops.basePay)}</th>
+      <th scope="col" style="text-align:right">${escHtml(ops.paidLeave)}</th><th scope="col" style="text-align:right">${escHtml(ops.unpaidLeave)}</th>
+      <th scope="col" style="text-align:right">${escHtml(ops.netPayable)}</th><th scope="col" style="text-align:right">${escHtml(ops.paymentDay)}</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><th scope="row" style="text-align:left">${escHtml(ops.total)}</th><td colspan="5" style="text-align:right"><strong>${totals}</strong></td></tr></tfoot>
+    </table></div><p class="muted">${escHtml(ops.payrollNote)}</p>`;
+}
+
+const selectWith = (
+  name: string,
+  labelText: string,
+  options: [string, string][],
+  selected: string,
+): string =>
+  `<label class="field"><span>${escHtml(labelText)}</span><select name="${name}">${options
+    .map(
+      ([v, l]) =>
+        `<option value="${escHtml(v)}"${v === selected ? ' selected' : ''}>${escHtml(l)}</option>`,
+    )
+    .join('')}</select></label>`;

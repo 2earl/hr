@@ -27,7 +27,36 @@ export const DEFAULT_TR_HIJRI_HOLIDAYS: readonly HolidayPreset[] = [
   { date: '2026-07-15', name: 'Demokrasi ve Millî Birlik Günü', kind: 'national' },
   { date: '2026-08-30', name: 'Zafer Bayramı', kind: 'national' },
   { date: '2026-10-29', name: 'Cumhuriyet Bayramı', kind: 'national' },
+  // 2027 (Diyanet İşleri Başkanlığı dinî günler takvimi; arefe half days are not counted).
+  { date: '2027-01-01', name: 'Yılbaşı', kind: 'national' },
+  { date: '2027-03-09', name: 'Ramazan Bayramı 1. Gün', kind: 'religious_eid' },
+  { date: '2027-03-10', name: 'Ramazan Bayramı 2. Gün', kind: 'religious_eid' },
+  { date: '2027-03-11', name: 'Ramazan Bayramı 3. Gün', kind: 'religious_eid' },
+  { date: '2027-04-23', name: 'Ulusal Egemenlik ve Çocuk Bayramı', kind: 'national' },
+  { date: '2027-05-01', name: 'Emek ve Dayanışma Günü', kind: 'national' },
+  { date: '2027-05-16', name: 'Kurban Bayramı 1. Gün', kind: 'religious_eid' },
+  { date: '2027-05-17', name: 'Kurban Bayramı 2. Gün', kind: 'religious_eid' },
+  { date: '2027-05-18', name: 'Kurban Bayramı 3. Gün', kind: 'religious_eid' },
+  {
+    date: '2027-05-19',
+    name: 'Kurban Bayramı 4. Gün · Atatürk’ü Anma, Gençlik ve Spor Bayramı',
+    kind: 'religious_eid',
+  },
+  { date: '2027-07-15', name: 'Demokrasi ve Millî Birlik Günü', kind: 'national' },
+  { date: '2027-08-30', name: 'Zafer Bayramı', kind: 'national' },
+  { date: '2027-10-29', name: 'Cumhuriyet Bayramı', kind: 'national' },
 ];
+
+/**
+ * The leave type every organization starts with: 14 days of annual leave, the minimum under
+ * Turkish Labour Law (İş Kanunu md. 53) for one to five years of service. Organizations change
+ * or add types in the console.
+ */
+export const DEFAULT_LEAVE_POLICIES: readonly {
+  readonly name: string;
+  readonly leave_type: 'annual';
+  readonly annual_days: number;
+}[] = [{ name: 'Yıllık izin', leave_type: 'annual', annual_days: 14 }];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 

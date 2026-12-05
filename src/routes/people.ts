@@ -83,6 +83,18 @@ peopleRoutes.post('/v1/orgs/:orgId/people', requirePermission('hr:people.write')
   const id = newId('emp');
   const d = parsed.data;
   const scimGroupsJson = JSON.stringify(d.scim_groups ?? []);
+  if (d.user_id) {
+    const taken = await c.env.DB.prepare('SELECT id FROM people WHERE org_id = ? AND user_id = ?')
+      .bind(orgId, d.user_id)
+      .first<{ id: string }>();
+    if (taken) return problem(c, 409, 'user_already_linked');
+  }
+  if (d.manager_id) {
+    const found = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
+      .bind(d.manager_id, orgId)
+      .first<{ id: string }>();
+    if (!found) return problem(c, 422, 'invalid_manager');
+  }
 
   try {
     await c.env.DB.prepare(
@@ -179,6 +191,25 @@ peopleRoutes.patch(
         : typeof body.user_id === 'string'
           ? body.user_id.trim()
           : existing.user_id;
+    // A manager is someone else in this organization; an empty value clears it.
+    const manager = managerId === '' ? null : managerId;
+    if (manager !== null && manager !== existing.manager_id) {
+      if (manager === personId) return problem(c, 422, 'invalid_manager');
+      const found = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
+        .bind(manager, orgId)
+        .first<{ id: string }>();
+      if (!found) return problem(c, 422, 'invalid_manager');
+    }
+    // One login account is one person here: /me and the ledger depend on it.
+    const linkedUser = userId === '' ? null : userId;
+    if (linkedUser !== null && linkedUser !== existing.user_id) {
+      const taken = await c.env.DB.prepare(
+        'SELECT id FROM people WHERE org_id = ? AND user_id = ? AND id != ?',
+      )
+        .bind(orgId, linkedUser, personId)
+        .first<{ id: string }>();
+      if (taken) return problem(c, 409, 'user_already_linked');
+    }
     const scimGroupsJson = Array.isArray(body.scim_groups)
       ? JSON.stringify(
           body.scim_groups.filter((g): g is string => typeof g === 'string' && g.trim().length > 0),
@@ -191,7 +222,17 @@ peopleRoutes.patch(
        SET title = ?, department = ?, manager_id = ?, user_id = ?, scim_groups_json = ?, status = ?, updated_at = ?
        WHERE id = ? AND org_id = ?`,
     )
-      .bind(title, department, managerId, userId, scimGroupsJson, nextStatus, now, personId, orgId)
+      .bind(
+        title,
+        department,
+        manager,
+        linkedUser,
+        scimGroupsJson,
+        nextStatus,
+        now,
+        personId,
+        orgId,
+      )
       .run();
 
     await appendAudit(c.env.DB, {
@@ -202,7 +243,12 @@ peopleRoutes.patch(
       action: 'person.updated',
       target_type: 'person',
       target_id: personId,
-      detail: { status: nextStatus },
+      // Who a record belongs to decides who speaks for it: a change is always on the record.
+      detail: {
+        status: nextStatus,
+        user_link_changed: linkedUser !== existing.user_id,
+        manager_changed: manager !== existing.manager_id,
+      },
     });
 
     return c.json({ id: personId, status: nextStatus, updated_at: now });

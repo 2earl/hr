@@ -13,7 +13,7 @@ import {
   toMajorUnits,
   validateCompensationInput,
 } from '../domain/payroll';
-import { DEFAULT_TR_HIJRI_HOLIDAYS } from '../domain/holidays';
+import { DEFAULT_LEAVE_POLICIES, DEFAULT_TR_HIJRI_HOLIDAYS } from '../domain/holidays';
 import { slugify } from '../domain/recruiting';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
@@ -73,14 +73,21 @@ orgRoutes.post('/v1/orgs', async (c) => {
   }
 
   // Eids and national holidays are in the calendar from day one, so leave never counts them.
-  await c.env.DB.batch(
-    DEFAULT_TR_HIJRI_HOLIDAYS.map((h) =>
+  // So is an annual leave type, so people can ask for leave on day one.
+  await c.env.DB.batch([
+    ...DEFAULT_TR_HIJRI_HOLIDAYS.map((h) =>
       c.env.DB.prepare(
         `INSERT OR IGNORE INTO org_holidays (id, org_id, date, name, kind, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
       ).bind(newId('hol'), id, h.date, h.name, h.kind, now),
     ),
-  );
+    ...DEFAULT_LEAVE_POLICIES.map((p) =>
+      c.env.DB.prepare(
+        `INSERT INTO leave_policies (id, org_id, name, leave_type, annual_days, requires_approval, created_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+      ).bind(newId('lp'), id, p.name, p.leave_type, p.annual_days, now),
+    ),
+  ]);
 
   await appendAudit(c.env.DB, {
     org_id: id,
@@ -402,34 +409,36 @@ orgRoutes.post(
   },
 );
 
-orgRoutes.get('/v1/orgs/:orgId/payroll/summary', requirePermission('hr:org.admin'), async (c) => {
-  const orgId = c.req.param('orgId');
-  const month =
-    c.req.query('month') ?? new Date(systemClock.now() * 1000).toISOString().slice(0, 7);
-  if (!isValidMonth(month)) return problem(c, 422, 'invalid_month');
+/** The month's payroll summary for an organization (WP-11, WP-14). */
+export async function loadPayrollSummary(db: D1Database, orgId: string, month: string) {
   const bounds = monthBounds(month);
-
-  const [peopleRes, termsRes, leavesRes, holidaysRes] = await c.env.DB.batch([
-    c.env.DB.prepare(
-      "SELECT id, full_name, employment_type FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name ASC",
-    ).bind(orgId),
-    c.env.DB.prepare(
-      `SELECT person_id, currency, monthly_amount_minor, payment_day, effective_from
-       FROM compensation_terms WHERE org_id = ? AND effective_from <= ?`,
-    ).bind(orgId, bounds.last),
-    c.env.DB.prepare(
-      `SELECT lr.person_id, lp.leave_type, lr.start_date, lr.end_date, lr.days
-       FROM leave_requests lr
-       JOIN leave_policies lp ON lp.id = lr.policy_id AND lp.org_id = lr.org_id
-       WHERE lr.org_id = ? AND lr.status = 'approved'
-         AND lr.start_date <= ? AND lr.end_date >= ?`,
-    ).bind(orgId, bounds.last, bounds.first),
-    c.env.DB.prepare(
-      'SELECT date FROM org_holidays WHERE org_id = ? AND date >= ? AND date <= ?',
-    ).bind(orgId, bounds.first, bounds.last),
+  const [peopleRes, termsRes, leavesRes, holidaysRes] = await db.batch([
+    db
+      .prepare(
+        "SELECT id, full_name, employment_type FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name ASC",
+      )
+      .bind(orgId),
+    db
+      .prepare(
+        `SELECT person_id, currency, monthly_amount_minor, payment_day, effective_from
+         FROM compensation_terms WHERE org_id = ? AND effective_from <= ?`,
+      )
+      .bind(orgId, bounds.last),
+    db
+      .prepare(
+        `SELECT lr.person_id, lp.leave_type, lr.start_date, lr.end_date, lr.days
+         FROM leave_requests lr
+         JOIN leave_policies lp ON lp.id = lr.policy_id AND lp.org_id = lr.org_id
+         WHERE lr.org_id = ? AND lr.status = 'approved'
+           AND lr.start_date <= ? AND lr.end_date >= ?`,
+      )
+      .bind(orgId, bounds.last, bounds.first),
+    db
+      .prepare('SELECT date FROM org_holidays WHERE org_id = ? AND date >= ? AND date <= ?')
+      .bind(orgId, bounds.first, bounds.last),
   ]);
 
-  const summary = buildMonthlyPayrollSummary({
+  return buildMonthlyPayrollSummary({
     month,
     people: (peopleRes?.results ?? []) as {
       id: string;
@@ -440,6 +449,66 @@ orgRoutes.get('/v1/orgs/:orgId/payroll/summary', requirePermission('hr:org.admin
     approvedLeaves: (leavesRes?.results ?? []) as ApprovedLeave[],
     holidayDates: new Set(((holidaysRes?.results ?? []) as { date: string }[]).map((h) => h.date)),
   });
+}
 
-  return c.json(summary);
+const currentMonth = () => new Date(systemClock.now() * 1000).toISOString().slice(0, 7);
+
+orgRoutes.get('/v1/orgs/:orgId/payroll/summary', requirePermission('hr:org.admin'), async (c) => {
+  const month = c.req.query('month') ?? currentMonth();
+  if (!isValidMonth(month)) return problem(c, 422, 'invalid_month');
+  return c.json(await loadPayrollSummary(c.env.DB, c.req.param('orgId'), month));
 });
+
+/** A cell for a spreadsheet: quoted, and never read as a formula (CSV injection). */
+function csvCell(value: string | number): string {
+  let text = String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+/** The month's payroll summary as CSV, for the accountant (amounts in major units). */
+orgRoutes.get(
+  '/v1/orgs/:orgId/payroll/summary.csv',
+  requirePermission('hr:org.admin'),
+  async (c) => {
+    const month = c.req.query('month') ?? currentMonth();
+    if (!isValidMonth(month)) return problem(c, 422, 'invalid_month');
+    const summary = await loadPayrollSummary(c.env.DB, c.req.param('orgId'), month);
+    const header = [
+      'month',
+      'person_id',
+      'full_name',
+      'employment_type',
+      'currency',
+      'base_amount',
+      'paid_leave_days',
+      'unpaid_leave_days',
+      'net_payable',
+      'payment_day',
+    ];
+    const lines = [header.map(csvCell).join(',')];
+    for (const e of summary.entries) {
+      lines.push(
+        [
+          month,
+          e.person_id,
+          e.full_name,
+          e.employment_type,
+          e.currency,
+          (e.base_amount_minor / 100).toFixed(2),
+          e.paid_leave_days,
+          e.unpaid_leave_days,
+          (e.net_payable_minor / 100).toFixed(2),
+          e.payment_day,
+        ]
+          .map(csvCell)
+          .join(','),
+      );
+    }
+    return c.body(`\uFEFF${lines.join('\r\n')}\r\n`, 200, {
+      'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="payroll-${month}.csv"`,
+      'cache-control': 'no-store',
+    });
+  },
+);

@@ -189,7 +189,7 @@ describe('payroll API', () => {
       .bind(person.id, policy.id)
       .run();
     await env.DB.prepare(
-      "INSERT INTO org_holidays (id, org_id, date, name, kind, created_at) VALUES ('h1', 'org_pay', '2027-01-01', 'Yılbaşı', 'national', 0)",
+      "INSERT OR IGNORE INTO org_holidays (id, org_id, date, name, kind, created_at) VALUES ('h1', 'org_pay', '2027-01-01', 'Yılbaşı', 'national', 0)",
     ).run();
 
     const dec = (await (await call('/payroll/summary?month=2026-12')).json()) as {
