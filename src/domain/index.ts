@@ -3,6 +3,8 @@ export * from './firasah';
 export * from './holidays';
 export * from './payroll';
 export * from './people';
+export * from './people-import';
+export * from './promise-report';
 export * from './recruiting';
 export * from './stewardship';
 export * from './trust-ledger';

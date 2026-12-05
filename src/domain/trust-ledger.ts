@@ -141,6 +141,13 @@ function addDays(isoDate: string, days: number): string {
  * or comes within `horizonDays` of `today` (both `YYYY-MM-DD`), and is no more than 90 days past.
  * Late ones are marked.
  */
+/** The 30/60/90-day check-in days for someone who started on `startDate`. */
+export function milestoneDueDates(
+  startDate: string,
+): { milestone: ScheduledMilestone; due: string }[] {
+  return MILESTONE_DAYS.map(([milestone, days]) => ({ milestone, due: addDays(startDate, days) }));
+}
+
 export function dueCheckins(
   startDate: string,
   today: string,

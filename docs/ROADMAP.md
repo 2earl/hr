@@ -103,3 +103,10 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
   - **İzin / Time off**: a month calendar (others see who is away, never why or what kind) and the leave this person decides.
   - **Ayarlar / Settings** and **Denetim / Audit** (chain verified on the page).
 - **WP-25: UX Pass From Live Use** (`done`) — chooser (roles, HR state, other apps' teams hidden), prefilled setup with a free careers address, getting-started checklist, "create my record", reply preview with a personal note, field-level error messages from API codes (`uiMessages`), pending state and a note after saving, localized dates, names instead of IDs, job editing, leave from the time-off page, skip link.
+
+## Phase 8: Reach and Accountability (2026-12-05)
+
+- **WP-26: Careers Job Pages** (`done`) — every opening has its own page (`/careers/:org/:job`) with the apply form, schema.org `JobPosting` JSON-LD, a canonical address and Open Graph tags, so job boards and search engines can list it; the list filters by department.
+- **WP-27: Bring the Team From a Spreadsheet** (`done`) — CSV import on Ekip (people stewards): Turkish or English headers, comma or semicolon, `dd.mm.yyyy` dates, up to 500 rows; existing emails skipped, managers matched by email after the import, every refused line named with its reason.
+- **WP-28: Söz karnesi / Promise Report** (`done`) — how well the organization kept its promises over 90 days: candidates answered within the SLA and the median time to a first answer, closures told in writing, 30/60/90-day check-ins held within a week, what people themselves said about promises kept, covenants accepted by both sides, leave decided within 3 days. Organization-level only: no person is named, ranked or scored.
+- **WP-29: Private Calendar Link** (`done`) — from Kaydım, an iCalendar link for Google Calendar, Outlook or Apple Calendar: own leave (pending marked tentative), the team's approved leave (manager, peers, reports; name only, never why) and holidays. Only the secret's hash is kept; a new link replaces the old; it stops when the record is unlinked from the account, the account is deleted or the organization leaves.

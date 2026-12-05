@@ -6,6 +6,7 @@ import { READEX_PRO_WOFF2_B64 } from './web/font';
 
 const FONT = Uint8Array.from(atob(READEX_PRO_WOFF2_B64), (ch) => ch.charCodeAt(0));
 import { appUiRoutes } from './routes/app-ui';
+import { calendarRoutes } from './routes/calendar';
 import { homeRoutes } from './routes/home';
 import { jobRoutes } from './routes/jobs';
 import { leaveRoutes } from './routes/leave';
@@ -38,6 +39,7 @@ app.route('/', homeRoutes);
 app.route('/auth', oidcAuth);
 app.route('/', appUiRoutes);
 app.route('/', publicRoutes);
+app.route('/', calendarRoutes);
 app.route('/', jobRoutes);
 app.route('/', meRoutes);
 app.route('/', peopleRoutes);

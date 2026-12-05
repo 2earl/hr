@@ -141,6 +141,10 @@ export interface PageOptions {
   description?: string;
   /** The body is a full-width layout of its own (the console's workspace), not a column. */
   workspace?: boolean;
+  /** Extra head markup built by the caller with escaped values (link previews, JSON-LD). */
+  head?: string;
+  /** The page's address, for link previews and search engines. */
+  canonical?: string;
 }
 
 export function renderPage(
@@ -155,6 +159,8 @@ export function renderPage(
       ? `<meta name="description" content="${escHtml(options.description)}" />`
       : '',
     options.csrf ? `<meta name="csrf-token" content="${escHtml(options.csrf)}" />` : '',
+    options.canonical ? `<link rel="canonical" href="${escHtml(options.canonical)}" />` : '',
+    options.head ?? '',
   ]
     .filter(Boolean)
     .join('\n  ');

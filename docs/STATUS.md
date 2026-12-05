@@ -4,25 +4,30 @@
 
 ## Work Packages
 
-| WP    | Title                                                    | Status | Notes                                                               |
-| :---- | :------------------------------------------------------- | :----- | :------------------------------------------------------------------ |
-| WP-01 | Repository, EU D1 Schema & CI/CD                         | `done` | Deployed at `https://hr.2earl.com` with EU D1 (`hr`).               |
-| WP-02 | 2earl Login OIDC/PKCE, IAM & AccountEvents               | `done` | PR `2earl/login#135` merged and deployed to `login.2earl.com`.      |
-| WP-03 | Recruiting & ATS + Public Feeds + Meet First             | `done` | JSON/HTML feeds, Meet First apply, stages, feedback, hire, erasure. |
-| WP-04 | People Directory, Leave, Audit & `/app` Console          | `done` | Onboarding tasks, SCIM sync, leave, hash-chained audit, `/app`.     |
-| WP-05 | Adab-First Candidate Stewardship (No-Ghosting SLA)       | `done` | Blind review, SLA overdue tracking, dignified TR/EN responses.      |
-| WP-06 | Firasah & Non-Obvious Signal Engine (Person Acquisition) | `done` | Asymmetric prompts, markers, touchpoints, Shura mirror.             |
-| WP-07 | Amanah Covenants, 30/60/90-Day Shura & Trust Continuity  | `done` | Mutual covenants, acknowledgements, 30/60/90-day Shura check-ins.   |
-| WP-08 | Adl Leave Equity & Hijri/National Holiday Calendars      | `done` | Holiday calendars, TR/Eid seeding, equitable working-day count.     |
-| WP-09 | `2earl.com/careers` Integration & Service Accounts       | `done` | SA binding management + public feed apply_url & careers_url.        |
-| WP-10 | Naseehah Growth & Sincere Counsel Reviews                | `done` | Non-ranking, private Naseehah reviews + mutual person reflection.   |
-| WP-11 | Halal Payroll & Zakat-Ready Summaries                    | `done` | Compensation terms, monthly payroll summary, zero riba/late fees.   |
-| WP-12 | On-Premises / Self-Hosted Packaging                      | `done` | Pure domain barrel export, Node adapters, and SELF_HOSTING.md.      |
-| WP-13 | Trust Ledger Privacy & Person Self-Service               | `done` | Ledger readers narrowed; person-only acts; `/me`; migration 0008.   |
-| WP-14 | Exact Payroll                                            | `done` | Integer minor units (migration 0009); leave split across months.    |
+| WP    | Title                                                    | Status | Notes                                                                  |
+| :---- | :------------------------------------------------------- | :----- | :--------------------------------------------------------------------- |
+| WP-01 | Repository, EU D1 Schema & CI/CD                         | `done` | Deployed at `https://hr.2earl.com` with EU D1 (`hr`).                  |
+| WP-02 | 2earl Login OIDC/PKCE, IAM & AccountEvents               | `done` | PR `2earl/login#135` merged and deployed to `login.2earl.com`.         |
+| WP-03 | Recruiting & ATS + Public Feeds + Meet First             | `done` | JSON/HTML feeds, Meet First apply, stages, feedback, hire, erasure.    |
+| WP-04 | People Directory, Leave, Audit & `/app` Console          | `done` | Onboarding tasks, SCIM sync, leave, hash-chained audit, `/app`.        |
+| WP-05 | Adab-First Candidate Stewardship (No-Ghosting SLA)       | `done` | Blind review, SLA overdue tracking, dignified TR/EN responses.         |
+| WP-06 | Firasah & Non-Obvious Signal Engine (Person Acquisition) | `done` | Asymmetric prompts, markers, touchpoints, Shura mirror.                |
+| WP-07 | Amanah Covenants, 30/60/90-Day Shura & Trust Continuity  | `done` | Mutual covenants, acknowledgements, 30/60/90-day Shura check-ins.      |
+| WP-08 | Adl Leave Equity & Hijri/National Holiday Calendars      | `done` | Holiday calendars, TR/Eid seeding, equitable working-day count.        |
+| WP-09 | `2earl.com/careers` Integration & Service Accounts       | `done` | SA binding management + public feed apply_url & careers_url.           |
+| WP-10 | Naseehah Growth & Sincere Counsel Reviews                | `done` | Non-ranking, private Naseehah reviews + mutual person reflection.      |
+| WP-11 | Halal Payroll & Zakat-Ready Summaries                    | `done` | Compensation terms, monthly payroll summary, zero riba/late fees.      |
+| WP-12 | On-Premises / Self-Hosted Packaging                      | `done` | Pure domain barrel export, Node adapters, and SELF_HOSTING.md.         |
+| WP-13 | Trust Ledger Privacy & Person Self-Service               | `done` | Ledger readers narrowed; person-only acts; `/me`; migration 0008.      |
+| WP-14 | Exact Payroll                                            | `done` | Integer minor units (migration 0009); leave split across months.       |
+| WP-26 | Careers Job Pages                                        | `done` | Per-opening page, JobPosting JSON-LD, canonical/OG, department filter. |
+| WP-27 | People Import From CSV                                   | `done` | TR/EN headers, `;`/`,`, line-level reasons, managers by email.         |
+| WP-28 | Promise Report (Söz karnesi)                             | `done` | Organization-level promise keeping over 90 days; no person scored.     |
+| WP-29 | Private Calendar Link                                    | `done` | iCalendar feed, hashed secret (migration 0014), team leave by name.    |
 
 ## Notes for the next session
 
+- **2026-12-05, WP-26–29:** job pages per opening (`/careers/:org/:job`, JSON-LD `JobPosting`); CSV import on Ekip (`POST /v1/orgs/:org/people/import`, `src/domain/people-import.ts`); the promise report (`?tab=report`, `src/domain/promise-report.ts`, for `hr:org.admin` or `hr:people.write`); the private calendar link (`POST`/`DELETE /v1/orgs/:org/me/calendar-feed`, `GET /calendar/<secret>.ics`, `src/domain/ics.ts`, migration 0014). The team in the calendar is the person's manager, peers under the same manager and their reports — approved leave, names only. Tests: `test/people-import.test.ts`, `test/promise-report.test.ts`, `test/calendar.test.ts`, `test/product.test.ts`.
 - **2026-12-05, WP-25 (from using the live site):** the organization chooser listed other apps' teams with a filled button on every row and no sign of which had HR; choosing gave no feedback for seconds; setup asked again for the name login already knew; an owner without an HR record of their own saw an empty "My record"; replies were sent without seeing their text; errors were one generic line. Now: chooser with role and HR state (other apps' teams hidden), pending state on every form, setup prefilled with a free careers address, a getting-started checklist on Today, "create my record", reply preview with a personal note, messages beside the field they concern, a note after each save, dates as people read them, names instead of account IDs, job editing, leave requested from the time-off page. Tests: `test/ux.test.ts`.
 - **2026-12-05, WP-24:** the console is a workspace (`src/console/`): `layout.ts` (shell, page head, stats, panels, rows, the promise pair), `pages.ts` (Today, hiring, board, candidate, people, time off, settings, audit), `forms.ts`. Known gap against the theme's principle 8: console forms need the script (`/assets/forms.js`); without it they don't send. Tests: `test/workspace.test.ts`.
 - **2026-12-05, security review (`test/security.test.ts`):**

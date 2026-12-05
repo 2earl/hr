@@ -12,6 +12,8 @@
  * - `data-error`: message shown when the request fails and the API's code has no message of its
  *   own (codes with a message, and the field they belong to, come from `uiMessages` in i18n).
  * - `data-done`: the note shown after the page reloads (default "Saved.").
+ * - `data-reveal` (with `data-success`): shows a one-time calendar link from the response's `url`
+ *   in a read-only field labelled by it; `data-reveal-open` adds a webcal:// link.
  * - `data-confirm`: question asked first; nothing is sent unless the person agrees.
  * Pages with a `<meta name="csrf-token">` (the console) send it as `x-csrf-token`.
  */
@@ -116,7 +118,10 @@ export const FORMS_JS = `'use strict';
       });
     } catch (_) {}
     if (res && res.ok) {
-      const done = form.dataset.done || ui.saved;
+      let done = form.dataset.done || ui.saved;
+      if (!form.dataset.success) {
+        try { const data = await res.clone().json(); if (data && typeof data.message === 'string') done = data.message; } catch (_) {}
+      }
       if (form.dataset.redirect) {
         try { sessionStorage.setItem('hr-flash', done); } catch (_) {}
         location.assign(form.dataset.redirect);
@@ -136,6 +141,27 @@ export const FORMS_JS = `'use strict';
           link.href = data.status_url;
           link.textContent = form.dataset.statusLabel;
           box.appendChild(link);
+        }
+        if (data && typeof data.url === 'string' && form.dataset.reveal &&
+            data.url.startsWith(location.origin + '/calendar/')) {
+          if (typeof data.message === 'string') text.textContent = data.message;
+          const field = document.createElement('label');
+          field.className = 'field';
+          const caption = document.createElement('span');
+          caption.textContent = form.dataset.reveal;
+          const out = document.createElement('input');
+          out.readOnly = true;
+          out.value = data.url;
+          out.className = 'mono';
+          out.addEventListener('focus', () => out.select());
+          field.append(caption, out);
+          box.appendChild(field);
+          if (form.dataset.revealOpen) {
+            const open = document.createElement('a');
+            open.href = data.url.replace(/^https:/, 'webcal:');
+            open.textContent = form.dataset.revealOpen;
+            box.appendChild(open);
+          }
         }
         form.replaceWith(box);
         box.focus();

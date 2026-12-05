@@ -13,7 +13,7 @@ import { type Lang, pickLang } from './i18n';
 export const LANG_COOKIE = 'lang';
 const LANG_COOKIE_MAX_AGE = 365 * 24 * 60 * 60;
 
-const isLang = (value: unknown): value is Lang => value === 'tr' || value === 'en';
+export const isLang = (value: unknown): value is Lang => value === 'tr' || value === 'en';
 
 interface LocaleRpc {
   accountLocale?(userId: string): Promise<string | null>;

@@ -20,6 +20,7 @@ import {
   renderCandidate,
   renderHiring,
   renderPeople,
+  renderReport,
   renderSettings,
   renderTimeOff,
   renderToday,
@@ -82,6 +83,7 @@ const SECTION_NEEDS: Readonly<Record<Exclude<Section, 'today' | 'me'>, readonly 
   people: ['hr:people.read'],
   leave: ['hr:leave.read'],
   payroll: ['hr:org.admin'],
+  report: ['hr:org.admin', 'hr:people.write'],
   settings: ['hr:org.admin', 'hr:leave.approve'],
   audit: ['hr:audit.read'],
 };
@@ -318,6 +320,7 @@ appUiRoutes.get('/app', async (c) => {
     requested === 'people' ||
     requested === 'leave' ||
     requested === 'payroll' ||
+    requested === 'report' ||
     requested === 'settings' ||
     requested === 'me'
       ? requested
@@ -389,7 +392,7 @@ appUiRoutes.get('/app', async (c) => {
       strong,
     );
   } else if (tab === 'people') {
-    contentHtml = await renderPeople(ctx, addPersonForm(ctx));
+    contentHtml = await renderPeople(ctx, addPersonForm(ctx) + importPeopleForm(ctx));
   } else if (tab === 'leave') {
     contentHtml = await renderTimeOff(ctx, c.req.query('month'));
   } else if (tab === 'payroll') {
@@ -399,6 +402,8 @@ appUiRoutes.get('/app', async (c) => {
         ? await renderPayroll(c.env.DB, org, c.req.query('month'), ops, dict, lang)
         : stepUpCard(ops)
     }`;
+  } else if (tab === 'report') {
+    contentHtml = await renderReport(ctx);
   } else if (tab === 'settings') {
     contentHtml = await renderSettings(ctx, stepUpCard(ops));
   } else {
@@ -482,6 +487,21 @@ function renderSetup(
         ${input('slug', text.setupSlug, 'text', `required pattern="[a-z0-9-]{2,64}" maxlength="64" value="${escHtml(slug)}"`, text.setupSlugHint)}`,
     })}
   </div></section>`;
+}
+
+/** Add many people from CSV (people stewards). */
+function importPeopleForm(ctx: PageCtx): string {
+  const { ws, text, can, org } = ctx;
+  if (!can.has('hr:people.write')) return '';
+  return `<details class="panel"><summary class="panel-head" style="cursor:pointer"><h2>${escHtml(ws.importTitle)}</h2></summary><div class="panel-body">
+    <p class="muted">${escHtml(ws.importHint)}</p><pre class="preview mono" style="overflow-x:auto">${escHtml(ws.importExample)}</pre>
+    ${apiForm({
+      api: `/v1/orgs/${encodeURIComponent(org.id)}/people/import`,
+      submit: ws.importSubmit,
+      error: text.saveFailed,
+      quiet: true,
+      inner: `<label class="field"><span>${escHtml(ws.importField)}</span><textarea name="csv" rows="8" required spellcheck="false" class="mono"></textarea></label>`,
+    })}</div></details>`;
 }
 
 /** Add a person (people stewards). */
@@ -611,7 +631,7 @@ async function renderMyRecord(
       )
       .bind(orgId, me.id),
   ]);
-  const [policies, myRequests] = await db.batch([
+  const [policies, myRequests, feedRes] = await db.batch([
     db
       .prepare('SELECT id, name FROM leave_policies WHERE org_id = ? ORDER BY name ASC')
       .bind(orgId),
@@ -620,7 +640,13 @@ async function renderMyRecord(
         'SELECT id, start_date, end_date, days, status FROM leave_requests WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC LIMIT 20',
       )
       .bind(orgId, me.id),
+    db
+      .prepare(
+        'SELECT created_at FROM calendar_feeds WHERE org_id = ? AND person_id = ? AND user_id = ?',
+      )
+      .bind(orgId, me.id, userId),
   ]);
+  const feed = (feedRes?.results[0] as { created_at: number } | undefined) ?? null;
   const policyRows = (policies?.results ?? []) as { id: string; name: string }[];
   const requestRows = (myRequests?.results ?? []) as {
     id: string;
@@ -757,7 +783,36 @@ async function renderMyRecord(
     <h2>${escHtml(text.naseehah)}</h2>${reviewHtml}
     <h2>${escHtml(text.leaveBalances)}</h2>${balanceHtml}
     ${leaveForm}
-    ${requestRows.length ? `<h2>${escHtml(text.myRequests)}</h2>${requestHtml}` : ''}`;
+    ${requestRows.length ? `<h2>${escHtml(text.myRequests)}</h2>${requestHtml}` : ''}
+    ${calendarPanel(lang, text, base, feed?.created_at ?? null)}`;
+}
+
+/** The private calendar link: made, replaced or turned off by the person only (WP-29). */
+function calendarPanel(lang: Lang, text: ConsoleText, base: string, createdAt: number | null) {
+  const cal = workspaceText(lang).calendar;
+  const make = apiForm({
+    api: `${base}/calendar-feed`,
+    submit: createdAt === null ? cal.create : cal.replace,
+    error: text.saveFailed,
+    quiet: createdAt !== null,
+    success: cal.created,
+    reveal: cal.copyHint,
+    revealOpen: cal.open,
+  });
+  const stop =
+    createdAt === null
+      ? ''
+      : apiForm({
+          api: `${base}/calendar-feed`,
+          method: 'DELETE',
+          submit: cal.stop,
+          error: text.saveFailed,
+          quiet: true,
+          confirm: cal.confirmStop,
+        });
+  return `<section class="panel" id="calendar"><div class="panel-head"><h2>${escHtml(cal.heading)}</h2></div><div class="panel-body">
+    <p class="muted">${escHtml(cal.lede)}</p>${createdAt === null ? '' : `<p>${escHtml(cal.activeSince(dateText(lang, createdAt)))}</p>`}
+    <div class="inline-forms">${make}${stop}</div></div></section>`;
 }
 
 const CURRENCY_OPTIONS = ['TRY', 'EUR', 'USD', 'GBP'] as const;

@@ -1,4 +1,7 @@
 import { type Context, Hono } from 'hono';
+import { readPeopleCsv } from '../domain/people-import';
+import { importSummary } from '../i18n';
+import { resolveLang } from '../lang';
 import { systemClock } from '../adapters/system';
 import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
@@ -301,6 +304,121 @@ peopleRoutes.post(
     });
 
     return c.json({ id: taskId, completed_at: now });
+  },
+);
+
+/**
+ * Import people from CSV (WP-27): valid lines are added with their onboarding tasks; the rest come
+ * back with the line number and why. Existing emails are left alone. Managers are matched by email
+ * after the import, so a file may list a manager below their report.
+ */
+peopleRoutes.post(
+  '/v1/orgs/:orgId/people/import',
+  requirePermission('hr:people.write'),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const auth = getAuth(c);
+    const body = await readJson(c);
+    if (!body || typeof body.csv !== 'string') return problem(c, 400, 'invalid_json');
+    if (body.csv.length > 400_000) return problem(c, 422, 'too_many_rows');
+    const read = readPeopleCsv(body.csv);
+    if ('error' in read) return problem(c, 422, read.error);
+
+    const existing = await c.env.DB.prepare('SELECT email FROM people WHERE org_id = ?')
+      .bind(orgId)
+      .all<{ email: string }>();
+    const known = new Set(existing.results.map((r) => r.email));
+    const problems = [...read.problems];
+    const fresh = read.rows.filter((r) => {
+      if (known.has(r.person.email)) {
+        problems.push({ line: r.line, error: 'already_exists' });
+        return false;
+      }
+      return true;
+    });
+
+    const now = systemClock.now();
+    const ids = new Map<string, string>();
+    const statements: D1PreparedStatement[] = [];
+    for (const r of fresh) {
+      const id = newId('emp');
+      ids.set(r.person.email, id);
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO people
+             (id, org_id, user_id, scim_external_id, scim_groups_json, full_name, email, title,
+              department, employment_type, manager_id, start_date, status, created_at, updated_at)
+           VALUES (?, ?, NULL, NULL, '[]', ?, ?, ?, ?, ?, NULL, ?, 'onboarding', ?, ?)`,
+        ).bind(
+          id,
+          orgId,
+          r.person.full_name,
+          r.person.email,
+          r.person.title,
+          r.person.department,
+          r.person.employment_type,
+          r.person.start_date,
+          now,
+          now,
+        ),
+      );
+      for (const task of defaultOnboardingTasks(r.person.employment_type)) {
+        statements.push(
+          c.env.DB.prepare(
+            `INSERT INTO onboarding_tasks (id, org_id, person_id, title, category, due_date, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          ).bind(newId('task'), orgId, id, task.title, task.category, r.person.start_date, now),
+        );
+      }
+    }
+    for (let i = 0; i < statements.length; i += 90) {
+      await c.env.DB.batch(statements.slice(i, i + 90));
+    }
+
+    // Managers by email, now that everyone in the file exists.
+    const everyone = await c.env.DB.prepare('SELECT id, email FROM people WHERE org_id = ?')
+      .bind(orgId)
+      .all<{ id: string; email: string }>();
+    const byEmail = new Map(everyone.results.map((p) => [p.email, p.id]));
+    const managerUpdates: D1PreparedStatement[] = [];
+    for (const r of fresh) {
+      if (!r.managerEmail) continue;
+      const managerId = byEmail.get(r.managerEmail);
+      const personId = ids.get(r.person.email);
+      if (!managerId || !personId || managerId === personId) {
+        problems.push({ line: r.line, error: 'manager_not_found' });
+        continue;
+      }
+      managerUpdates.push(
+        c.env.DB.prepare('UPDATE people SET manager_id = ? WHERE id = ? AND org_id = ?').bind(
+          managerId,
+          personId,
+          orgId,
+        ),
+      );
+    }
+    for (let i = 0; i < managerUpdates.length; i += 90) {
+      await c.env.DB.batch(managerUpdates.slice(i, i + 90));
+    }
+
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'people.imported',
+      target_type: 'org',
+      target_id: orgId,
+      detail: { imported: fresh.length, skipped: problems.length },
+    });
+
+    problems.sort((a, b) => a.line - b.line);
+    const lang = await resolveLang(c, auth.subject.type === 'user' ? auth.subject.id : null);
+    return c.json({
+      imported: fresh.length,
+      problems,
+      message: importSummary(lang, fresh.length, problems),
+    });
   },
 );
 

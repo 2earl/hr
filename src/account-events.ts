@@ -15,6 +15,7 @@ export async function deleteUserData(env: Env, userId: string, now: number): Pro
   if (!USER_ID_RE.test(userId)) return;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM console_sessions WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM calendar_feeds WHERE user_id = ?').bind(userId),
     env.DB.prepare('UPDATE people SET user_id = NULL, updated_at = ? WHERE user_id = ?').bind(
       now,
       userId,
@@ -60,6 +61,7 @@ export async function deleteOrganizationData(env: Env, orgId: string, now: numbe
       orgId,
     ),
     env.DB.prepare('DELETE FROM console_sessions WHERE org_id = ?').bind(orgId),
+    env.DB.prepare('DELETE FROM calendar_feeds WHERE org_id = ?').bind(orgId),
     env.DB.prepare('DELETE FROM candidate_messages WHERE org_id = ?').bind(orgId),
     env.DB.prepare('DELETE FROM firasah_touchpoints WHERE org_id = ?').bind(orgId),
     env.DB.prepare('DELETE FROM candidate_feedback WHERE org_id = ?').bind(orgId),

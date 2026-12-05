@@ -4,7 +4,7 @@ import type { Lang, WorkspaceText } from '../i18n';
 /** HTML pieces of the console's workspace (styles in `workspace-css.ts`). */
 
 export type Section =
-  'today' | 'me' | 'jobs' | 'people' | 'leave' | 'payroll' | 'settings' | 'audit';
+  'today' | 'me' | 'jobs' | 'people' | 'leave' | 'payroll' | 'report' | 'settings' | 'audit';
 
 export interface ShellInput {
   lang: Lang;
@@ -24,7 +24,7 @@ export interface ShellInput {
 const GROUPS: readonly { key: 'me' | 'org' | 'admin'; items: readonly Section[] }[] = [
   { key: 'me', items: ['today', 'me'] },
   { key: 'org', items: ['jobs', 'people', 'leave', 'payroll'] },
-  { key: 'admin', items: ['settings', 'audit'] },
+  { key: 'admin', items: ['report', 'settings', 'audit'] },
 ];
 
 export const sectionHref = (s: Section, lang: Lang, extra = '') =>

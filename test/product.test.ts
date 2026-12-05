@@ -95,9 +95,16 @@ describe('setting up and running an organization from the console', () => {
     });
     expect(pub.status).toBe(200);
 
-    const careers = await (await get('/careers/urun')).text();
-    expect(careers).toContain('Ürün Tasarımcısı');
+    const list = await (await get('/careers/urun')).text();
+    expect(list).toContain('Ürün Tasarımcısı');
+    expect(list).toContain('7 gün içinde');
+    const slug = /href="\/careers\/urun\/([a-z0-9-]+)"/.exec(list)?.[1];
+    expect(slug).toBeTruthy();
+    const careers = await (await get(`/careers/urun/${slug}`)).text();
     expect(careers).toContain(`data-api="/v1/public/orgs/urun/jobs/${job.id}/apply"`);
+    expect(careers).toContain('"@type":"JobPosting"');
+    expect(careers).toContain('"employmentType":"FULL_TIME"');
+    expect(careers).toContain('<link rel="canonical"');
     expect(careers).toContain('name="consent"');
     expect(careers).toContain('7 gün içinde');
     expect(careers).toContain('<script src="/assets/forms.js" defer></script>');
