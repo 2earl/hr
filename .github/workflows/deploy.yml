@@ -60,6 +60,19 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
+      # Hikmat Assist: the Claude API key lives only as the `ANTHROPIC_API_KEY` secret of the
+      # `production` environment and is handed to the Worker here; without it AI stays off.
+      - name: Set the Claude API key on the Worker
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            printf '%s' "$ANTHROPIC_API_KEY" | pnpm exec wrangler secret put ANTHROPIC_API_KEY
+          else
+            echo "ANTHROPIC_API_KEY is not set for production; AI help stays unavailable."
+          fi
       - name: Smoke test
         run: |
           for i in 1 2 3 4 5 6; do

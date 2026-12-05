@@ -19,7 +19,10 @@ These limits are **inviolable**. No commercial pressure, customer request, or co
 5. **Discernment (_Firasah_), Never Entrapment (_Makr_) or Prying (_Tajassus_):**
    - Asymmetric prompts and micro-_amanah_ observations must remain **honest, realistic, and dignified**. Never fabricate fake emergencies, lie to candidates, or pry into private personal life/worship.
    - **Never compute an automated "taqwa score" or "morality rank."** _Irfan_ and _Ilm_ inform human _shura_ judgment only.
-6. **Halal Commerce (_No Riba, No Gharar, No Data Monetization_):**
+6. **AI Drafts, Humans Decide (_Hikmat Assist_, `docs/AI.md`):**
+   - AI may draft and explain text for a person to edit. It never screens, ranks, scores or summarises the suitability of a candidate or employee, and nothing it writes is sent without a person.
+   - Off until an organization admin turns it on with a strong sign-in. Applications, reviews, Firasah observations and trust-ledger records are never sent to a model; contact details, ID numbers, links and the names involved are removed first. Prompts and answers are neither stored nor logged.
+7. **Halal Commerce (_No Riba, No Gharar, No Data Monetization_):**
    - Never sell, rent, or broker candidate/employee data.
    - Never charge compounding late fees or deceptive dark-pattern renewals.
    - Always allow full, machine-readable data export: the person's own (`GET /v1/orgs/:orgId/me/export`), people stewards' (`GET /v1/orgs/:orgId/people/:personId/export`, `hr:people.write`), and `AccountEvents.exportUser`.

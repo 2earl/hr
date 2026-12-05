@@ -168,4 +168,9 @@ table.data tr:last-child td { border-bottom: none; }
 .skip { position: absolute; left: -999px; top: 0.5rem; background: var(--surface); padding: 0.5rem 0.9rem; border-radius: 0.5rem; z-index: 20; }
 .skip:focus { left: 0.5rem; }
 .preview { background: var(--surface-2); border-radius: var(--radius-md); padding: 0.85rem 1rem; margin: 0.6rem 0; white-space: pre-line; font-size: 0.92rem; }
+.ai-help { border: 1px dashed var(--rule); border-radius: var(--radius-md); padding: 0.6rem 0.9rem; margin: 0.75rem 0; background: var(--surface); }
+.ai-help > summary { cursor: pointer; font-weight: 500; }
+.ai-help[open] > summary { margin-bottom: 0.5rem; }
+.ai-mark { color: var(--accent, currentColor); }
+.ai-row { display: grid; gap: 0 0.75rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); align-items: start; }
 `;

@@ -1,6 +1,32 @@
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
+// The Claude Messages API, as far as HR uses it: records what was sent (GET /__last) so tests can
+// check that personal details never leave, and can be told to fail (POST /__fail).
+const claudeStandIn = {
+  name: 'claude',
+  modules: true,
+  compatibilityDate: '2026-11-01',
+  script: `
+    let last = null;
+    let failing = false;
+    export default {
+      async fetch(request) {
+        const url = new URL(request.url);
+        if (url.pathname === '/__last') return Response.json(last);
+        if (url.pathname === '/__fail') { failing = (await request.text()) === 'on'; return new Response('ok'); }
+        if (url.pathname === '/__reset') { last = null; failing = false; return new Response('ok'); }
+        last = { headers: { key: request.headers.get('x-api-key'), version: request.headers.get('anthropic-version') }, body: await request.json() };
+        if (failing) return new Response('{"type":"error"}', { status: 529 });
+        return Response.json({
+          id: 'msg_test', type: 'message', role: 'assistant', stop_reason: 'end_turn',
+          content: [{ type: 'text', text: 'Taslak metin.' }],
+        });
+      },
+    };
+  `,
+};
+
 const loginStandIn = {
   name: 'login',
   modules: true,
@@ -239,8 +265,10 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
+            ANTHROPIC_API_KEY: 'test-key',
           },
-          workers: [loginStandIn],
+          serviceBindings: { CLAUDE: 'claude' },
+          workers: [loginStandIn, claudeStandIn],
         },
       }),
     ],

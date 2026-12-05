@@ -110,3 +110,9 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
 - **WP-27: Bring the Team From a Spreadsheet** (`done`) — CSV import on Ekip (people stewards): Turkish or English headers, comma or semicolon, `dd.mm.yyyy` dates, up to 500 rows; existing emails skipped, managers matched by email after the import, every refused line named with its reason.
 - **WP-28: Söz karnesi / Promise Report** (`done`) — how well the organization kept its promises over 90 days: candidates answered within the SLA and the median time to a first answer, closures told in writing, 30/60/90-day check-ins held within a week, what people themselves said about promises kept, covenants accepted by both sides, leave decided within 3 days. Organization-level only: no person is named, ranked or scored.
 - **WP-29: Private Calendar Link** (`done`) — from Kaydım, an iCalendar link for Google Calendar, Outlook or Apple Calendar: own leave (pending marked tentative), the team's approved leave (manager, peers, reports; name only, never why) and holidays. Only the secret's hash is kept; a new link replaces the old; it stops when the record is unlinked from the account, the account is deleted or the organization leaves.
+
+## Phase 9: Hikmat Assist (2026-12-05)
+
+- **WP-30: AI Foundation** (`done`) — Claude client (`src/ai/claude.ts`), pure prompts and redaction (`src/domain/ai.ts`), off-by-default organization switch with strong sign-in and audit, per-organization and per-member limits, usage counts only (migration 0015), key from the `production` environment secret.
+- **WP-31: Recruiting Drafts** (`done`) — posting drafts, inclusive language check, structured interview guides, personal notes for replies to candidates (name, contact details and application never sent).
+- **WP-32: Ask HR and Counsel Help** (`done`) — answers from the organization's arrangements and the asker's own leave and onboarding; Naseehah drafts made specific, kind and label-free.

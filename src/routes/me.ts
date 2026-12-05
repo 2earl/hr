@@ -4,9 +4,11 @@ import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
 import { isOrgMember } from '../authz';
 import { b64u, newId, sha256Hex } from '../crypto';
-import { type AppEnv, getAuth, problem } from '../http';
+import { askHrPrompt, boundedText, redactPersonalData } from '../domain/ai';
+import { type AppEnv, getAuth, problem, readJson } from '../http';
 import { workspaceText } from '../i18n';
 import { resolveLang } from '../lang';
+import { runAi } from './ai';
 import {
   acknowledgeCovenant,
   exportPersonRecord,
@@ -168,4 +170,64 @@ meRoutes.delete('/v1/orgs/:orgId/me/calendar-feed', async (c) => {
   }
   const lang = await resolveLang(c, me.user_id);
   return c.json({ ok: true, message: workspaceText(lang).calendar.stopped });
+});
+
+/**
+ * "Ask HR" (Hikmat Assist): answers from the organization's own arrangements and the asker's own
+ * leave and onboarding — never anyone else's record. Off unless the organization turned AI on.
+ */
+meRoutes.post('/v1/orgs/:orgId/me/ask', async (c) => {
+  const found = await loadMe(c);
+  if (found instanceof Response) return found;
+  const { orgId, me } = found;
+  const body = (await readJson(c)) ?? {};
+  const lang = await resolveLang(c, me.user_id);
+  const question = redactPersonalData(boundedText(body.question, 1000), [me.full_name], lang);
+  if (question.length < 3) return problem(c, 422, 'invalid_question');
+  const now = systemClock.now();
+  const today = new Date(now * 1000).toISOString().slice(0, 10);
+  const yearAhead = new Date((now + 366 * 86_400) * 1000).toISOString().slice(0, 10);
+  const [org, policies, holidays, balances, pending, tasks] = await c.env.DB.batch([
+    c.env.DB.prepare('SELECT name, response_sla_days FROM orgs WHERE id = ?').bind(orgId),
+    c.env.DB.prepare(
+      'SELECT name, leave_type, annual_days FROM leave_policies WHERE org_id = ? ORDER BY name',
+    ).bind(orgId),
+    c.env.DB.prepare(
+      'SELECT date, name FROM org_holidays WHERE org_id = ? AND date >= ? AND date <= ? ORDER BY date LIMIT 40',
+    ).bind(orgId, today, yearAhead),
+    c.env.DB.prepare(
+      `SELECT lp.name, lb.year, lb.entitled_days, lb.used_days FROM leave_balances lb
+       JOIN leave_policies lp ON lp.id = lb.policy_id AND lp.org_id = lb.org_id
+       WHERE lb.org_id = ? AND lb.person_id = ? ORDER BY lb.year DESC LIMIT 10`,
+    ).bind(orgId, me.id),
+    c.env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM leave_requests WHERE org_id = ? AND person_id = ? AND status = 'pending'",
+    ).bind(orgId, me.id),
+    c.env.DB.prepare(
+      'SELECT title, completed_at FROM onboarding_tasks WHERE org_id = ? AND person_id = ? LIMIT 30',
+    ).bind(orgId, me.id),
+  ]);
+  const orgRow = org?.results[0] as { name: string; response_sla_days: number } | undefined;
+  const prompt = askHrPrompt(lang, question, {
+    orgName: orgRow?.name ?? '',
+    responseSlaDays: orgRow?.response_sla_days ?? 7,
+    today,
+    policies: (
+      (policies?.results ?? []) as { name: string; leave_type: string; annual_days: number }[]
+    ).map((p) => ({ name: p.name, type: p.leave_type, annualDays: p.annual_days })),
+    holidays: (holidays?.results ?? []) as { date: string; name: string }[],
+    balances: (
+      (balances?.results ?? []) as {
+        name: string;
+        year: number;
+        entitled_days: number;
+        used_days: number;
+      }[]
+    ).map((b) => ({ policy: b.name, year: b.year, entitled: b.entitled_days, used: b.used_days })),
+    pendingRequests: (pending?.results[0] as { n: number } | undefined)?.n ?? 0,
+    onboarding: ((tasks?.results ?? []) as { title: string; completed_at: number | null }[]).map(
+      (t) => ({ title: t.title, done: t.completed_at !== null }),
+    ),
+  });
+  return runAi(c, orgId, me.user_id, 'ask_hr', prompt);
 });
