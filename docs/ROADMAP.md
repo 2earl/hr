@@ -57,3 +57,17 @@ Each Work Package (WP) is scoped, dependency-ordered, and verified by automated 
   - Exportable monthly attendance, leave, and contractor invoice summaries with zero _riba_/late-fee mechanics.
 - **WP-12: On-Premises / Self-Hosted Packaging** (`planned`, depends on: `WP-01..WP-09`)
   - Adapter layer allowing `src/domain/**` to run outside Cloudflare Workers for institutions requiring on-premises hosting.
+
+---
+
+## Phase 4: Trust & Exactness (after review of Phases 2–3)
+
+A review on 2026-12-05 found that the Phase 2–3 features worked but were reachable too widely and computed money loosely.
+
+- **WP-13: Trust Ledger Privacy & Person Self-Service** (`done`, depends on: `WP-07, WP-10`)
+  - Covenants, check-ins and _Naseehah_ reviews readable only by the person, their manager (covenants, check-ins) or the review's author, and people stewards; `hr:viewer` (every member by default) no longer opens them.
+  - Only the person acknowledges, reflects or answers as the person; the organization's side of a covenant is acknowledged by the manager or a steward, never by the person; no one records a ledger entry about themself.
+  - `/v1/orgs/:orgId/me` (own record, ledger, leave balances), `/me/export`, and the person's own side of each Shura check-in (`person_org_kept_promises`, `person_note`).
+  - The steward export requires `hr:people.write` and includes the whole ledger and compensation terms.
+- **WP-14: Exact Payroll** (`planned`, depends on: `WP-11`)
+  - Money stored and computed in integer minor units; leave days counted only where they fall inside the month.

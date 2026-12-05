@@ -195,6 +195,57 @@ export async function enrolOrgInLogin(env: Env, orgId: string, by: string): Prom
 }
 
 /**
+ * Whether login allows the query (`explain` + `checkIam`): RBAC or IAM allows it, and no explicit
+ * deny or permission boundary blocks it. Throws `AuthzUnavailable` when login can't be asked.
+ */
+export async function decide(
+  env: Env,
+  query: CheckQuery,
+): Promise<{ allowed: true } | { allowed: false; reason: string }> {
+  const [explanation, iam] = await Promise.all([explainAuthz(env, query), checkIam(env, query)]);
+  if (iam.boundaryBlocked) return { allowed: false, reason: 'boundary_blocked' };
+  if (iam.decision === 'deny') return { allowed: false, reason: 'explicit_deny' };
+  if (!explanation.allowed) return { allowed: false, reason: explanation.reason };
+  return { allowed: true };
+}
+
+/**
+ * Whether the authenticated caller also holds `action` in the organization, for a decision made
+ * inside a route (for example, people stewards reading a private ledger). Fails closed: throws
+ * `AuthzUnavailable` when login can't be asked.
+ */
+export async function holds(
+  env: Env,
+  auth: { subject: Subject; scopes: string[]; aal2At: number | null; ip: string | null },
+  orgId: string,
+  action: HrPermission,
+  resource?: ResourceRef,
+): Promise<boolean> {
+  const query: CheckQuery = {
+    subject: auth.subject,
+    action,
+    orgId,
+    context: { scopes: auth.scopes, aal2At: auth.aal2At, ip: auth.ip },
+  };
+  if (resource) query.resource = resource;
+  return (await decide(env, query)).allowed;
+}
+
+/**
+ * Whether the user is a member of the organization in login (any role). Throws
+ * `AuthzUnavailable` when login can't be asked.
+ */
+export async function isOrgMember(env: Env, orgId: string, userId: string): Promise<boolean> {
+  const orgs = (env as unknown as { ORGS?: OrgsBinding }).ORGS;
+  if (!orgs) throw new AuthzUnavailable();
+  try {
+    return (await orgs.roleOf(orgId, userId)) !== null;
+  } catch {
+    throw new AuthzUnavailable();
+  }
+}
+
+/**
  * Enforces an HR permission via login's `Authorization` Service Binding (`explain` + `checkIam`).
  * Fails closed with HTTP 503 if `AUTHZ` is unreachable.
  */
@@ -229,25 +280,9 @@ export function requirePermission(
     if (resource) query.resource = resource;
 
     try {
-      const [explanation, iam] = await Promise.all([
-        explainAuthz(c.env, query),
-        checkIam(c.env, query),
-      ]);
-      if (!explanation.allowed || iam.decision === 'deny' || iam.boundaryBlocked) {
-        return c.json(
-          {
-            error: 'forbidden',
-            reason: iam.boundaryBlocked
-              ? 'boundary_blocked'
-              : iam.decision === 'deny'
-                ? 'explicit_deny'
-                : explanation.reason,
-          },
-          403,
-        );
-      }
-    } catch (err) {
-      if (err instanceof AuthzUnavailable) return problem(c, 503, 'auth_unavailable');
+      const verdict = await decide(c.env, query);
+      if (!verdict.allowed) return c.json({ error: 'forbidden', reason: verdict.reason }, 403);
+    } catch {
       return problem(c, 503, 'auth_unavailable');
     }
 

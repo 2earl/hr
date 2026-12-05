@@ -14,13 +14,14 @@ These limits are **inviolable**. No commercial pressure, customer request, or co
    - Candidates are never treated as disposable leads. Every application flow must support clear status visibility and dignified closure (no indefinite ghosting).
 4. **Private & Constructive Feedback (_Naseehah_ & _Sitr_):**
    - Interview feedback and _Firasah_ discernment tags are strictly confidential to authorized _shura_ reviewers, never exposed to candidates or used for public shaming.
+   - A person's trust ledger (covenants, check-ins, _Naseehah_ reviews) is seen only by the person, their manager (covenants and check-ins) or the review's author, and people stewards (`hr:people.write`). Reading the directory (`hr:people.read`) never opens it. Only the person acknowledges, reflects, or answers a check-in as the person (`src/domain/trust-ledger.ts`).
 5. **Discernment (_Firasah_), Never Entrapment (_Makr_) or Prying (_Tajassus_):**
    - Asymmetric prompts and micro-_amanah_ observations must remain **honest, realistic, and dignified**. Never fabricate fake emergencies, lie to candidates, or pry into private personal life/worship.
    - **Never compute an automated "taqwa score" or "morality rank."** _Irfan_ and _Ilm_ inform human _shura_ judgment only.
 6. **Halal Commerce (_No Riba, No Gharar, No Data Monetization_):**
    - Never sell, rent, or broker candidate/employee data.
    - Never charge compounding late fees or deceptive dark-pattern renewals.
-   - Always allow full, machine-readable data export (`GET /v1/orgs/:orgId/people/:personId/export` and `AccountEvents.exportUser`).
+   - Always allow full, machine-readable data export: the person's own (`GET /v1/orgs/:orgId/me/export`), people stewards' (`GET /v1/orgs/:orgId/people/:personId/export`, `hr:people.write`), and `AccountEvents.exportUser`.
 
 ---
 
@@ -39,6 +40,7 @@ These limits are **inviolable**. No commercial pressure, customer request, or co
 
 1. **Fail-Closed Authorization:**
    - All org-scoped API routes must enforce permissions through `login`'s `Authorization` Service Binding (`explain` + `checkIam`). Outage = HTTP `503`, never allow.
+   - The one exception is the person's own record (`/v1/orgs/:orgId/me*`): access is by ownership. The caller must be a user (not a service account), a member of the organization per login's `OrganizationDirectory.roleOf` (outage = `503`), and linked to the HR record by `people.user_id`. It never reaches anyone else's record.
 2. **Strict Multi-Tenant Isolation:**
    - Every tenant-scoped SQL query must include `WHERE org_id = ?` and verify the caller's `orgId` matches `:orgId`.
 3. **Pure Portable Domain (`src/domain/**`):**
