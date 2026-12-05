@@ -194,9 +194,7 @@ describe('written offers', () => {
     expect(
       await env.DB.prepare("SELECT COUNT(*) AS n FROM offers WHERE status = 'expired'").first(),
     ).toEqual({ n: 1 });
-    const page = await (
-      await exports.default.fetch(`https://hr.2earl.com/offers/${third}`)
-    ).text();
+    const page = await (await exports.default.fetch(`https://hr.2earl.com/offers/${third}`)).text();
     expect(page).toContain('Süresi doldu');
     expect(page).not.toContain('/accept');
   });
