@@ -10,7 +10,8 @@ import { computeSlaDueAt } from '../domain/stewardship';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, problem, readJson } from '../http';
 import { withinLimit } from '../rate-limit';
-import { pickLang, t } from '../i18n';
+import { t } from '../i18n';
+import { resolveLang } from '../lang';
 
 export const publicRoutes = new Hono<AppEnv>();
 
@@ -168,7 +169,7 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
 
 /** Publicly readable HTML careers page per org, with an application form for each opening. */
 publicRoutes.get('/careers/:orgKey', async (c) => {
-  const lang = pickLang(c.req.query('lang') ?? c.req.header('accept-language'));
+  const lang = await resolveLang(c, null);
   const dict = t(lang);
   const org = await resolveOrg(c.env.DB, c.req.param('orgKey'));
   if (!org) return c.html(renderPage(lang, '404', '<h1>404</h1>'), 404);

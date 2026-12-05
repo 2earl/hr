@@ -1,3 +1,4 @@
+import { loginSignOutUrl, resolveLang } from '../lang';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from 'jose';
@@ -16,7 +17,7 @@ const SAFE_NEXT = /^\/(app|careers)(\/[A-Za-z0-9._~/-]*)?(\?org=org_[A-Za-z0-9_-
 
 export const oidcAuth = new Hono<AppEnv>();
 
-const clientId = (origin: string) => `${origin}/auth/client.json`;
+export const clientId = (origin: string) => `${origin}/auth/client.json`;
 const redirectUri = (origin: string) => `${origin}/auth/callback`;
 const backchannelLogoutUri = (origin: string) => `${origin}/auth/backchannel-logout`;
 
@@ -96,6 +97,8 @@ oidcAuth.get('/login', async (c) => {
   q.set('resource', c.env.RESOURCE);
   if (org && /^org_[A-Za-z0-9_-]{1,60}$/.test(org)) q.set('organization', org);
   if (area === 'staff' || c.req.query('aal2') === '1') q.set('acr_values', 'urn:2earl:aal2');
+  // login.2earl.com shows its pages in the same language (OpenID Connect ui_locales).
+  q.set('ui_locales', await resolveLang(c, null));
 
   return c.redirect(url.toString(), 302);
 });
@@ -207,7 +210,21 @@ oidcAuth.post('/logout', async (c) => {
     await c.env.DB.prepare('DELETE FROM console_sessions WHERE id = ?').bind(sid).run();
   }
   deleteCookie(c, SESSION_COOKIE, { prefix: 'host', path: '/', secure: true });
-  return c.json({ ok: true });
+  // Then login's sign-out screen: only hr, every 2earl app in this browser, or everywhere (login
+  // DESIGN §4.11). The console's form goes there; a plain form post is sent there.
+  const endSession = loginSignOutUrl(
+    c.env.LOGIN_ORIGIN,
+    clientId(c.env.ORIGIN),
+    `${c.env.ORIGIN}/`,
+  );
+  const type = c.req.header('content-type') ?? '';
+  if (
+    type.startsWith('application/x-www-form-urlencoded') ||
+    type.startsWith('multipart/form-data')
+  ) {
+    return c.redirect(endSession, 303);
+  }
+  return c.json({ ok: true, end_session: endSession });
 });
 
 /** OIDC Back-Channel Logout 1.0 */

@@ -22,6 +22,8 @@ const loginStandIn = {
       selfEnrol: { ok: true, status: 'active', enrolled: true },
       enrolCalls: [],
       memberships: [],
+      // The account's language (login DESIGN §4.31), by user ID.
+      locales: new Map(),
     };
 
     export class Authorization extends WorkerEntrypoint {
@@ -160,6 +162,14 @@ const loginStandIn = {
     }
 
     export default class LoginWorker extends WorkerEntrypoint {
+      async accountLocale(userId) {
+        return state.locales.get(userId) ?? null;
+      }
+      async setAccountLocale(userId, locale) {
+        // Kept only for "lang-" accounts, so other tests' ?lang= choices don't follow them.
+        if (userId.startsWith('lang-')) state.locales.set(userId, locale);
+        return true;
+      }
       async validateToken(_resource, token) {
         if (state.down) throw new Error('login_down');
         // Format: t:<userId>:<orgId>:<scope1,scope2>

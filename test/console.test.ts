@@ -86,6 +86,10 @@ describe('/app console', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     const html = await res.text();
     expect(html).toContain('<html lang="tr">');
+    // Sign out ends hr's session, then opens login's sign-out screen.
+    expect(html).toContain(
+      'data-redirect="https://login.2earl.com/oidc/logout?client_id=https%3A%2F%2Fhr.2earl.com%2Fauth%2Fclient.json&amp;post_logout_redirect_uri=https%3A%2F%2Fhr.2earl.com%2F"',
+    );
     expect(html).toContain('Kaydım');
     expect(html).toContain('Tasarım sistemini sahiplenmek');
     expect(html).toContain('Okudum, kabul ediyorum');
@@ -230,5 +234,35 @@ describe('/app without an organization in the sign-in', () => {
     expect(page).toContain('https://login.2earl.com/account/orgs');
     await login.testSetDown(true);
     expect((await open(cookie)).status).toBe(503);
+  });
+});
+
+describe('one language and one sign-out screen for every 2earl app', () => {
+  it('saves a language chosen in the console on the 2earl account, and follows it', async () => {
+    const cookie = await session('lang-usr');
+    const english = await open(cookie, '?lang=en');
+    expect(await english.text()).toContain('<html lang="en">');
+    // Another page, a Turkish browser, a Turkish cookie: the account says English.
+    const next = await open(`${cookie}; __Host-lang=tr`);
+    expect(await next.text()).toContain('<html lang="en">');
+    expect(next.headers.getSetCookie().join()).toContain('__Host-lang=en');
+  });
+
+  it('signs out through login’s sign-out screen', async () => {
+    const cookie = await session('usr_bye');
+    const out = await exports.default.fetch('https://hr.2earl.com/auth/logout', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const body = await out.json<{ ok: boolean; end_session: string }>();
+    expect(body.ok).toBe(true);
+    const end = new URL(body.end_session);
+    expect(end.origin + end.pathname).toBe('https://login.2earl.com/oidc/logout');
+    expect(end.searchParams.get('client_id')).toBe('https://hr.2earl.com/auth/client.json');
+    expect(end.searchParams.get('post_logout_redirect_uri')).toBe('https://hr.2earl.com/');
+    expect(
+      await env.DB.prepare("SELECT 1 FROM console_sessions WHERE id = 'ses_usr_bye'").first(),
+    ).toBeNull();
   });
 });

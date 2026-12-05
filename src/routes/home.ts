@@ -2,13 +2,14 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { escHtml, renderPage } from '../brand';
 import type { AppEnv } from '../http';
-import { homeText, pickLang, t } from '../i18n';
+import { homeText, t } from '../i18n';
+import { resolveLang } from '../lang';
 
 /** The public home page (WP-16): what 2earl HR is, what it promises, and how to start. */
 export const homeRoutes = new Hono<AppEnv>();
 
-homeRoutes.get('/', (c) => {
-  const lang = pickLang(c.req.query('lang') ?? c.req.header('accept-language'));
+homeRoutes.get('/', async (c) => {
+  const lang = await resolveLang(c, null);
   const dict = t(lang);
   const home = homeText(lang);
   // Someone with a console session goes back to it rather than through sign-in again.
