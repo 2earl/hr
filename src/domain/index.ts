@@ -10,6 +10,7 @@ export * from './people';
 export * from './people-import';
 export * from './promise-report';
 export * from './recruiting';
+export * from './scorecard';
 export * from './stewardship';
 export * from './trust-ledger';
 export * from './types';

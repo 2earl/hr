@@ -134,3 +134,7 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
 
 - **WP-40: Hiring Managers by Name** (`done`) — chosen from the team when an opening is made or edited, validated as someone still here, shown on the board; the weekday email reaches them for late answers.
 - **WP-41: Public Answer Track Record** (`done`) — an admin may show candidates, on the careers pages, how often the answer promise was kept over 180 days and the median time to a first answer; off by default, shown only from five settled applications, never a name.
+
+## Phase 13: Fair Interviews (2026-12-05)
+
+- **WP-42: Structured, Independent Interviews** (`done`) — each opening lists up to eight job-related criteria; candidates get named interviewers (told by email, without the candidate's name); a review rates the criteria on a four-step evidence scale; an interviewer sees the others' reviews only after writing their own, in the console and through the API; the spread per criterion is shown, never one total for the person; unwritten reviews join the morning email.

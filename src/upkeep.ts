@@ -79,7 +79,7 @@ export async function sendDailyDigests(env: Env, now: number): Promise<number> {
   }>();
   let sent = 0;
   for (const org of orgs.results) {
-    const [people, jobs, late, leave, checkins, covenants] = await env.DB.batch([
+    const [people, jobs, late, leave, checkins, covenants, reviews] = await env.DB.batch([
       env.DB.prepare(
         `SELECT id, user_id, email, full_name, manager_id, start_date, status, digest_opt_out
          FROM people WHERE org_id = ? AND status != 'terminated'`,
@@ -104,6 +104,18 @@ export async function sendDailyDigests(env: Env, now: number): Promise<number> {
         `SELECT person_id, manager_acknowledged_at, person_acknowledged_at FROM amanah_covenants c
          WHERE org_id = ? AND created_at = (SELECT MAX(created_at) FROM amanah_covenants d
                                             WHERE d.org_id = c.org_id AND d.person_id = c.person_id)`,
+      ).bind(org.id),
+      // Named interviews not yet reviewed, for candidates still in the process.
+      env.DB.prepare(
+        `SELECT ci.person_id, j.title AS job, COUNT(*) AS count
+         FROM candidate_interviewers ci
+         JOIN candidates c ON c.id = ci.candidate_id AND c.org_id = ci.org_id
+         JOIN jobs j ON j.id = c.job_id AND j.org_id = c.org_id
+         JOIN people p ON p.id = ci.person_id AND p.org_id = ci.org_id
+         WHERE ci.org_id = ? AND c.stage IN ('meet_first', 'interview', 'offer')
+           AND NOT EXISTS (SELECT 1 FROM candidate_feedback f
+                           WHERE f.org_id = ci.org_id AND f.candidate_id = ci.candidate_id AND f.author_id = p.user_id)
+         GROUP BY ci.person_id, j.id`,
       ).bind(org.id),
     ]);
     const list = (people?.results ?? []) as DigestPerson[];
@@ -134,6 +146,7 @@ export async function sendDailyDigests(env: Env, now: number): Promise<number> {
         manager_ack: c.manager_acknowledged_at !== null,
         person_ack: c.person_acknowledged_at !== null,
       })),
+      reviewsDue: (reviews?.results ?? []) as { person_id: string; job: string; count: number }[],
     });
     const byId = new Map(list.map((p) => [p.id, p]));
     for (const [personId, items] of digests) {
