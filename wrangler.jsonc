@@ -51,6 +51,13 @@
     },
   ],
 
+  // Cloudflare Email Service (as login uses): replies and status changes reach candidates and
+  // people by email. 2earl.com is already set up for sending.
+  // Daily upkeep at 03:17 UTC: retention erasure, expired sessions (src/upkeep.ts).
+  "triggers": { "crons": ["17 3 * * *"] },
+
+  "send_email": [{ "name": "MAILER", "allowed_sender_addresses": ["noreply@2earl.com"] }],
+
   "vars": {
     "ORIGIN": "https://hr.2earl.com",
     "RESOURCE": "https://hr.2earl.com",

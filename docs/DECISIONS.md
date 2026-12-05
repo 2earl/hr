@@ -1,0 +1,42 @@
+# Decisions
+
+Decisions taken for the owner (Ferhat asked on 2026-12-05 that they be made for him). Each can be
+revisited; the code and tests name the rule.
+
+## 2026-12-05 — Payroll basis (WP-33)
+
+- **A month is 30 payable days** whatever its length (İş Kanunu md. 49; SGK prim günü). February
+  pays 30 days; the 31st adds nothing.
+- **Unpaid leave counts calendar days**, weekends and holidays inside it included, as SGK counts
+  "eksik gün". Deducted at a thirtieth of the term in force; never below zero.
+- **Joiners** are paid the calendar days from their first day to the month's end (at most 30);
+  no term before its effective day.
+- **Raises and new terms** apply from their effective day; the month's payable days are shared
+  over the days each term was in force. Rounded once per person to the minor unit.
+- Leavers: HR has no end date yet; a terminated person drops out of payroll. Add an end date
+  before the first leaver's last month.
+
+## 2026-12-05 — Email (WP-34)
+
+- Cloudflare Email Service (`send_email` binding `MAILER`), sender **noreply@2earl.com**, the
+  same as login — the domain is already set up. Sender name: the organization's name.
+- Candidates get the receipt (with their private status link) and every reply. Managers hear of
+  leave requests (never the reason); people hear the decision.
+- No reply-to: answers belong on the status page or with the organization directly.
+
+## 2026-12-05 — AI processing region (WP-30)
+
+- Anthropic's first-party API, processed in the USA (no EU option as of 2026-12), behind an
+  organization opt-in with personal details removed, named in `/privacy`. Moving to Bedrock
+  (eu-central-1) or Vertex (europe-west) is the path if an organization needs EU-only
+  processing; the `CLAUDE` binding exists for it.
+
+## 2026-12-05 — Forms without JavaScript (WP-35)
+
+- One endpoint, `POST /form`, rather than a second set of HTML routes: it rebuilds the JSON the
+  script would send and asks the same API, so permissions, CSRF and validation stay in one place.
+
+## 2026-12-05 — Retention (WP-36)
+
+- Archived applications are erased automatically, daily, after the organization's retention
+  period (default 365 days), with their messages, reviews and observations.

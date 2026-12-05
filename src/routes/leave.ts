@@ -15,7 +15,17 @@ import {
   validateLeaveRequestInput,
 } from '../domain/people';
 import type { LeaveType } from '../domain/types';
+import { dateText } from '../console/forms';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
+import { type Lang, mailText } from '../i18n';
+import { readAccountLocale } from '../lang';
+import { sendMail } from '../mail';
+
+/** The language of a person's account at login, Turkish when unknown. */
+async function recipientLang(env: Env, userId: string | null): Promise<Lang> {
+  if (!userId) return 'tr';
+  return (await readAccountLocale(env.AUTH_SERVER, userId)) ?? 'tr';
+}
 
 export const leaveRoutes = new Hono<AppEnv>();
 
@@ -254,6 +264,38 @@ leaveRoutes.post(
       detail: { person_id: d.person_id, days: d.days, compassionate: isCompassionate === 1 },
     });
 
+    // The person who decides hears of it: their manager, by email.
+    const people = await c.env.DB.prepare(
+      `SELECT p.full_name, m.email AS manager_email, m.user_id AS manager_user_id, o.name AS org_name
+       FROM people p
+       JOIN orgs o ON o.id = p.org_id
+       LEFT JOIN people m ON m.id = p.manager_id AND m.org_id = p.org_id AND m.status != 'terminated'
+       WHERE p.id = ? AND p.org_id = ?`,
+    )
+      .bind(d.person_id, orgId)
+      .first<{
+        full_name: string;
+        manager_email: string | null;
+        manager_user_id: string | null;
+        org_name: string;
+      }>();
+    if (people?.manager_email) {
+      const lang = await recipientLang(c.env, people.manager_user_id);
+      const mt = mailText(lang);
+      await sendMail(c.env, {
+        to: people.manager_email,
+        fromName: people.org_name,
+        subject: mt.leaveRequestedSubject(people.full_name),
+        paragraphs: mt.leaveRequestedBody(
+          people.full_name,
+          dateText(lang, d.start_date),
+          dateText(lang, d.end_date),
+        ),
+        action: { label: mt.open, url: `${c.env.ORIGIN}/app?tab=leave` },
+        footer: mt.footer(people.org_name),
+      });
+    }
+
     return c.json(
       {
         id,
@@ -345,6 +387,40 @@ leaveRoutes.post(
       target_id: requestId,
       detail: { person_id: reqRow.person_id, days: reqRow.days },
     });
+
+    // The person hears the decision.
+    const person = await c.env.DB.prepare(
+      `SELECT p.email, p.user_id, lr.start_date, lr.end_date, o.name AS org_name
+       FROM leave_requests lr
+       JOIN people p ON p.id = lr.person_id AND p.org_id = lr.org_id
+       JOIN orgs o ON o.id = lr.org_id
+       WHERE lr.id = ? AND lr.org_id = ?`,
+    )
+      .bind(requestId, orgId)
+      .first<{
+        email: string;
+        user_id: string | null;
+        start_date: string;
+        end_date: string;
+        org_name: string;
+      }>();
+    if (person) {
+      const lang = await recipientLang(c.env, person.user_id);
+      const mt = mailText(lang);
+      const approved = decision === 'approved';
+      await sendMail(c.env, {
+        to: person.email,
+        fromName: person.org_name,
+        subject: mt.leaveDecidedSubject(approved),
+        paragraphs: mt.leaveDecidedBody(
+          approved,
+          dateText(lang, person.start_date),
+          dateText(lang, person.end_date),
+        ),
+        action: { label: mt.open, url: `${c.env.ORIGIN}/app?tab=me` },
+        footer: mt.footer(person.org_name),
+      });
+    }
 
     return c.json({ id: requestId, status: decision, reviewed_at: now });
   },

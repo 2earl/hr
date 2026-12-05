@@ -10,7 +10,9 @@ import { computeSlaDueAt } from '../domain/stewardship';
 import type { OrgRecord } from '../domain/types';
 import { type AppEnv, problem, readJson } from '../http';
 import { withinLimit } from '../rate-limit';
-import { statusText, t } from '../i18n';
+import { dateText } from '../console/forms';
+import { mailText, statusText, t } from '../i18n';
+import { sendMail } from '../mail';
 import { resolveLang } from '../lang';
 
 export const publicRoutes = new Hono<AppEnv>();
@@ -104,10 +106,10 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
 
   const jobKey = c.req.param('jobId');
   const job = await c.env.DB.prepare(
-    "SELECT id FROM jobs WHERE org_id = ? AND (id = ? OR slug = ?) AND status = 'published' LIMIT 1",
+    "SELECT id, title FROM jobs WHERE org_id = ? AND (id = ? OR slug = ?) AND status = 'published' LIMIT 1",
   )
     .bind(org.id, jobKey, jobKey)
-    .first<{ id: string }>();
+    .first<{ id: string; title: string }>();
   if (!job) return problem(c, 404, 'job_not_found');
 
   const body = await readJson(c);
@@ -168,6 +170,19 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
     detail: { job_id: job.id, stage: initialStage },
   });
 
+  // The receipt, with the private status link, so the candidate never depends on this page.
+  const statusUrl = `${c.env.ORIGIN}/careers/status/${statusSecret}`;
+  const lang = await resolveLang(c, null);
+  const mt = mailText(lang);
+  const emailed = await sendMail(c.env, {
+    to: d.email,
+    fromName: org.name,
+    subject: mt.appliedSubject(org.name, job.title),
+    paragraphs: mt.appliedBody(job.title, dateText(lang, slaDueAt)),
+    action: { label: mt.statusLink, url: statusUrl },
+    footer: mt.footer(org.name),
+  });
+
   return c.json(
     {
       id,
@@ -175,7 +190,8 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
       stage: initialStage,
       sla_due_at: slaDueAt,
       created_at: now,
-      status_url: `${c.env.ORIGIN}/careers/status/${statusSecret}`,
+      status_url: statusUrl,
+      emailed,
     },
     201,
   );
@@ -207,7 +223,7 @@ function applyForm(
     </div>
     <label class="field"><span>${escHtml(dict.meetFirstHeading)} — ${escHtml(j.values_prompt || dict.meetFirstHint)}</span>
       <textarea name="meet_first_note" maxlength="4000" rows="5"></textarea></label>
-    <label class="check"><input type="checkbox" name="consent" required /> <span>${escHtml(dict.consentLabel)}</span></label>
+    <label class="check"><input type="checkbox" name="consent" required /> <span>${escHtml(dict.consentLabel)} <a href="/privacy" target="_blank" rel="noopener">${escHtml(dict.privacyLink)}</a></span></label>
     <button class="btn" type="submit">${escHtml(dict.submitApplication)}</button>
     <p role="status" aria-live="polite"></p>
   </form>`;

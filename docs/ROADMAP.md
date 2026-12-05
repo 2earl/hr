@@ -116,3 +116,10 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
 - **WP-30: AI Foundation** (`done`) — Claude client (`src/ai/claude.ts`), pure prompts and redaction (`src/domain/ai.ts`), off-by-default organization switch with strong sign-in and audit, per-organization and per-member limits, usage counts only (migration 0015), key from the `production` environment secret.
 - **WP-31: Recruiting Drafts** (`done`) — posting drafts, inclusive language check, structured interview guides, personal notes for replies to candidates (name, contact details and application never sent).
 - **WP-32: Ask HR and Counsel Help** (`done`) — answers from the organization's arrangements and the asker's own leave and onboarding; Naseehah drafts made specific, kind and label-free.
+
+## Phase 10: Closing the Gaps (2026-12-05)
+
+- **WP-33: Payroll on the 30-Day Basis** (`done`) — full month 30 days; joiners paid the calendar days to the month's end; unpaid leave in calendar days (SGK eksik gün); raises from their effective day. See `docs/DECISIONS.md`.
+- **WP-34: Email That Reaches People** (`done`) — Cloudflare Email Service from noreply@2earl.com: the candidate's receipt with their status link, every reply, the manager on a leave request, the person on the decision.
+- **WP-35: Forms Without JavaScript** (`done`) — every API form also posts to `/form`, which rebuilds the JSON request, asks the same API (CSRF and permissions unchanged), asks first where the script would, and answers with a note, a link or a draft.
+- **WP-36: Privacy Notice and Daily Upkeep** (`done`) — `/privacy` (KVKK aydınlatma, GDPR Art. 13–14) in both languages, linked from public pages and the consent box; a daily cron erases archived applications past retention and expired sessions.

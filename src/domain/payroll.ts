@@ -143,20 +143,42 @@ export interface PayrollPersonSummary {
   base_amount: number;
   net_payable: number;
   paid_leave_days: number;
+  /** Calendar days of unpaid leave in the month. */
   unpaid_leave_days: number;
+  /** Days paid on the 30-day basis (30 for a full month). */
+  payable_days: number;
   payment_day: number;
   /** Zero riba / compounding penalties by design. */
   riba_or_late_fee: 0;
 }
 
+/** Calendar days from `from` to `to`, both included (0 when `to` is earlier). */
+function calendarDays(from: string, to: string): number {
+  if (to < from) return 0;
+  return (
+    Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1
+  );
+}
+
+function addDay(iso: string): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
 /**
- * The month's payroll summary. Unpaid leave is deducted at a thirtieth of the monthly amount
- * per day (the 30-day month used for Turkish payroll), rounded to the nearest minor unit, and
- * never more than the monthly amount.
+ * The month's payroll summary, on the 30-day basis of Turkish payroll (İş Kanunu md. 49; SGK
+ * prim günü), decided 2026-12-05:
+ * - A full month is 30 payable days, whatever its length (28–31).
+ * - Someone who starts during the month is paid for the calendar days from their first day to
+ *   the month's end (never more than 30).
+ * - Unpaid leave removes calendar days (weekends and holidays inside it included, as SGK
+ *   "eksik gün"), never below zero.
+ * - A raise or a new term during the month applies from its effective day: the payable days are
+ *   shared out over the days each term was in force. Days before the first term are not paid.
+ * Amounts are integer minor units; the month is rounded once, to the nearest minor unit.
  */
 export function buildMonthlyPayrollSummary(input: {
   month: string;
-  people: { id: string; full_name: string; employment_type: string }[];
+  people: { id: string; full_name: string; employment_type: string; start_date?: string }[];
   terms: CompensationTerm[];
   approvedLeaves: ApprovedLeave[];
   holidayDates?: ReadonlySet<string>;
@@ -169,34 +191,77 @@ export function buildMonthlyPayrollSummary(input: {
   const bounds = monthBounds(input.month);
   const holidays = input.holidayDates ?? new Set<string>();
 
-  // The term in force for the month: the latest one effective by the month's last day.
-  const termByPerson = new Map<string, CompensationTerm>();
+  const termsByPerson = new Map<string, CompensationTerm[]>();
   for (const term of input.terms) {
     if (term.effective_from > bounds.last) continue;
-    const prev = termByPerson.get(term.person_id);
-    if (!prev || term.effective_from > prev.effective_from) termByPerson.set(term.person_id, term);
+    const list = termsByPerson.get(term.person_id) ?? [];
+    list.push(term);
+    termsByPerson.set(term.person_id, list);
   }
+  for (const list of termsByPerson.values()) {
+    list.sort((x, y) => (x.effective_from < y.effective_from ? -1 : 1));
+  }
+  const termOn = (list: CompensationTerm[], day: string) => {
+    let found: CompensationTerm | undefined;
+    for (const t of list) if (t.effective_from <= day) found = t;
+    return found;
+  };
 
+  // Unpaid leave as calendar days inside the month.
+  const unpaidDaysByPerson = new Map<string, Set<string>>();
   const paidByPerson = new Map<string, number>();
-  const unpaidByPerson = new Map<string, number>();
   for (const lr of input.approvedLeaves) {
+    if (lr.leave_type === 'unpaid') {
+      const from = lr.start_date > bounds.first ? lr.start_date : bounds.first;
+      const to = lr.end_date < bounds.last ? lr.end_date : bounds.last;
+      const set = unpaidDaysByPerson.get(lr.person_id) ?? new Set<string>();
+      for (let d = from; d <= to; d = addDay(d)) set.add(d);
+      unpaidDaysByPerson.set(lr.person_id, set);
+      continue;
+    }
     const days = leaveDaysInMonth(lr, bounds, holidays);
-    if (days <= 0) continue;
-    const into = lr.leave_type === 'unpaid' ? unpaidByPerson : paidByPerson;
-    into.set(lr.person_id, (into.get(lr.person_id) ?? 0) + days);
+    if (days > 0) paidByPerson.set(lr.person_id, (paidByPerson.get(lr.person_id) ?? 0) + days);
   }
 
   const entries: PayrollPersonSummary[] = [];
   const totalsMinor: Record<string, number> = {};
 
   for (const p of input.people) {
-    const term = termByPerson.get(p.id);
-    if (!term) continue;
-    const base = term.monthly_amount_minor;
+    const list = termsByPerson.get(p.id);
+    if (!list?.length) continue;
+    const firstTerm = list[0]?.effective_from ?? bounds.first;
+    // Employed and under a term: from the later of the start date and the first term.
+    let from = bounds.first;
+    if (p.start_date && p.start_date > from) from = p.start_date;
+    if (firstTerm > from) from = firstTerm;
+    if (from > bounds.last) continue;
+    const employedDays = from === bounds.first ? 30 : Math.min(30, calendarDays(from, bounds.last));
+    const unpaid = unpaidDaysByPerson.get(p.id) ?? new Set<string>();
+    let unpaidDays = 0;
+    for (const d of unpaid) if (d >= from) unpaidDays += 1;
+    const payable = Math.max(0, employedDays - unpaidDays);
+
+    // Share the payable days over the calendar days actually paid, at each day's term.
+    const monthEndTerm = termOn(list, bounds.last) ?? list[list.length - 1];
+    if (!monthEndTerm) continue;
+    let numerator = 0;
+    let paidCalendarDays = 0;
+    for (let d = from; d <= bounds.last; d = addDay(d)) {
+      if (unpaid.has(d)) continue;
+      const t = termOn(list, d);
+      const amount =
+        t && t.currency === monthEndTerm.currency
+          ? t.monthly_amount_minor
+          : monthEndTerm.monthly_amount_minor;
+      numerator += amount;
+      paidCalendarDays += 1;
+    }
+    const base = monthEndTerm.monthly_amount_minor;
+    const net =
+      paidCalendarDays === 0 ? 0 : Math.round((numerator * payable) / (paidCalendarDays * 30));
     const paidDays = paidByPerson.get(p.id) ?? 0;
-    const unpaidDays = unpaidByPerson.get(p.id) ?? 0;
-    const deduction = Math.min(base, Math.round((base * unpaidDays) / 30));
-    const net = base - deduction;
+    const term = monthEndTerm;
+    const payableDays = payable;
 
     entries.push({
       person_id: p.id,
@@ -209,6 +274,7 @@ export function buildMonthlyPayrollSummary(input: {
       net_payable: toMajorUnits(net),
       paid_leave_days: paidDays,
       unpaid_leave_days: unpaidDays,
+      payable_days: payableDays,
       payment_day: term.payment_day,
       riba_or_late_fee: 0,
     });

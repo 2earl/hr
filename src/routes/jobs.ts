@@ -27,6 +27,8 @@ import {
 } from '../domain/stewardship';
 import type { CandidateStage, JobStatus, PeopleEmploymentType } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
+import { mailText } from '../i18n';
+import { sendMail } from '../mail';
 
 export const jobRoutes = new Hono<AppEnv>();
 
@@ -567,7 +569,7 @@ jobRoutes.post(
     const customNote = typeof body.note === 'string' ? body.note.slice(0, 2000) : undefined;
 
     const row = await c.env.DB.prepare(
-      `SELECT c.id, c.stage, j.title AS job_title, o.name AS org_name, o.response_sla_days
+      `SELECT c.id, c.stage, c.email, j.title AS job_title, o.name AS org_name, o.response_sla_days
        FROM candidates c
        JOIN jobs j ON j.id = c.job_id
        JOIN orgs o ON o.id = c.org_id
@@ -577,6 +579,7 @@ jobRoutes.post(
       .first<{
         id: string;
         stage: CandidateStage;
+        email: string;
         job_title: string;
         org_name: string;
         response_sla_days: number;
@@ -632,6 +635,16 @@ jobRoutes.post(
       detail: { kind, lang, stage: nextStage },
     });
 
+    // What is written to a candidate reaches them: by email, and on their status page.
+    const mt = mailText(lang);
+    const emailed = await sendMail(c.env, {
+      to: row.email,
+      fromName: row.org_name,
+      subject: template.subject,
+      paragraphs: [template.body, mt.replyFooter],
+      footer: mt.footer(row.org_name),
+    });
+
     return c.json(
       {
         id: msgId,
@@ -642,6 +655,7 @@ jobRoutes.post(
         subject: template.subject,
         body: template.body,
         sent_at: now,
+        emailed,
       },
       201,
     );

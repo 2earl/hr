@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { escHtml, renderPage } from '../brand';
 import type { AppEnv } from '../http';
-import { homeText, t } from '../i18n';
+import { homeText, privacyText, t } from '../i18n';
 import { resolveLang } from '../lang';
 
 /** The public home page (WP-16): what 2earl HR is, what it promises, and how to start. */
@@ -62,4 +62,20 @@ homeRoutes.get('/', async (c) => {
 
   c.header('content-language', lang);
   return c.html(renderPage(lang, home.heroTitle, body, { description: home.metaDescription }));
+});
+
+/** The privacy notice (KVKK aydınlatma metni, GDPR Art. 13–14). */
+homeRoutes.get('/privacy', async (c) => {
+  const lang = await resolveLang(c, null);
+  const p = privacyText(lang);
+  const other = lang === 'en' ? 'tr' : 'en';
+  const body = `<p><a href="/">${escHtml(t(lang).brandName)}</a> · <a href="/privacy?lang=${other}" hreflang="${other}" lang="${other}">${other === 'en' ? 'English' : 'Türkçe'}</a></p>
+    <h1>${escHtml(p.title)}</h1><p class="muted">${escHtml(p.updated)}</p>
+    ${p.sections
+      .map(
+        (s) =>
+          `<section><h2>${escHtml(s.heading)}</h2>${s.paragraphs.map((x) => `<p>${escHtml(x)}</p>`).join('')}</section>`,
+      )
+      .join('')}`;
+  return c.html(renderPage(lang, p.title, body, { canonical: `${c.env.ORIGIN}/privacy` }));
 });
