@@ -1,0 +1,162 @@
+import { env, exports } from 'cloudflare:workers';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+/** WP-15: the `/app` console shows only what login allows, in Turkish first. */
+const login = env.AUTHZ as unknown as {
+  testReset(): Promise<void>;
+  testSetDown(v: boolean): Promise<void>;
+  testOrgRole(role: string | null): Promise<void>;
+  testDeny(action: string): Promise<void>;
+};
+
+const ORG = 'org_console';
+const ADMIN = `Bearer t:usr_admin:${ORG}:hr:console`;
+
+async function session(userId: string, id = `ses_${userId}`): Promise<string> {
+  await env.DB.prepare(
+    `INSERT INTO console_sessions (id, user_id, area, org_id, aal2_at, csrf_token, created_at, last_seen_at, expires_at)
+     VALUES (?, ?, 'tenant', ?, NULL, 'csrf_ok', 0, 0, 4102444800)`,
+  )
+    .bind(id, userId, ORG)
+    .run();
+  return `__Host-hr_session=${id}`;
+}
+
+const open = (cookie: string, query = '') =>
+  exports.default.fetch(`https://hr.2earl.com/app${query}`, {
+    headers: { cookie, 'accept-language': 'tr-TR' },
+  });
+
+const api = (token: string, path: string, body?: unknown) =>
+  exports.default.fetch(`https://hr.2earl.com/v1/orgs/${ORG}${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: token, 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+describe('/app console', () => {
+  let ayse: string;
+  let checkin: string;
+
+  beforeEach(async () => {
+    await login.testReset();
+    await env.DB.exec(
+      'DELETE FROM console_sessions; DELETE FROM shura_checkins; DELETE FROM amanah_covenants; DELETE FROM naseehah_reviews; DELETE FROM onboarding_tasks; DELETE FROM people; DELETE FROM orgs; DELETE FROM audit_logs;',
+    );
+    await exports.default.fetch('https://hr.2earl.com/v1/orgs', {
+      method: 'POST',
+      headers: { authorization: ADMIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: ORG, name: 'Konsol A.Ş.', slug: 'konsol' }),
+    });
+    ayse = (
+      (await (
+        await api(ADMIN, '/people', {
+          full_name: 'Ayşe Kaya',
+          email: 'ayse@konsol.org',
+          start_date: '2026-11-01',
+          user_id: 'usr_ayse',
+        })
+      ).json()) as { id: string }
+    ).id;
+    await api(ADMIN, `/people/${ayse}/covenants`, {
+      role_stewardship: 'Tasarım sistemini sahiplenmek',
+      working_norms: 'Önce yazılı, akşam altıdan sonra toplantı yok',
+      org_commitments: 'İki haftada bir mentorluk',
+    });
+    checkin = (
+      (await (
+        await api(ADMIN, `/people/${ayse}/checkins`, {
+          milestone: 'day_30',
+          org_kept_promises: true,
+        })
+      ).json()) as { id: string }
+    ).id;
+  });
+
+  it('shows a member their own record in Turkish, with the forms and no staff tabs', async () => {
+    // An ordinary member: no HR permission at all beyond being in the organization.
+    for (const p of ['hr:jobs.read', 'hr:people.read', 'hr:leave.read', 'hr:audit.read']) {
+      await login.testDeny(p);
+    }
+    const res = await open(await session('usr_ayse'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const html = await res.text();
+    expect(html).toContain('<html lang="tr">');
+    expect(html).toContain('Kaydım');
+    expect(html).toContain('Tasarım sistemini sahiplenmek');
+    expect(html).toContain('Okudum, kabul ediyorum');
+    expect(html).toContain('Kurum size verdiği sözleri tuttu mu?');
+    expect(html).toContain('<meta name="csrf-token" content="csrf_ok" />');
+    expect(html).toContain('<script src="/app/console.js" defer></script>');
+    expect(html).not.toContain('Denetim kaydı');
+    expect(html).not.toContain('href="/app?tab=people"');
+
+    const audit = await open(await session('usr_ayse', 'ses_2'), '?tab=audit');
+    expect(audit.status).toBe(403);
+    expect(await audit.text()).toContain('Bu bölümü görme yetkiniz yok.');
+  });
+
+  it('lets the person answer a check-in from the console with the session’s CSRF token', async () => {
+    const cookie = await session('usr_ayse');
+    const refused = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/${ORG}/me/checkins/${checkin}/respond`,
+      {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ org_kept_promises: false }),
+      },
+    );
+    expect(refused.status).toBe(403);
+    const ok = await exports.default.fetch(
+      `https://hr.2earl.com/v1/orgs/${ORG}/me/checkins/${checkin}/respond`,
+      {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': 'csrf_ok' },
+        body: JSON.stringify({ org_kept_promises: false, note: 'Mentorluk başlamadı' }),
+      },
+    );
+    expect(ok.status).toBe(200);
+    const html = await (await open(cookie)).text();
+    expect(html).toContain('Sizin görüşünüz');
+    expect(html).toContain('Mentorluk başlamadı');
+  });
+
+  it('shows staff tabs only to those login allows, and names statuses in words', async () => {
+    const html = await (await open(await session('usr_admin'), '?tab=people')).text();
+    expect(html).toContain('href="/app?tab=audit"');
+    expect(html).toContain('Ayşe Kaya');
+    expect(html).toContain('Uyum sürecinde');
+    // The admin has no HR record of their own.
+    const mine = await (await open(await session('usr_admin', 'ses_3'))).text();
+    expect(mine).toContain('İK kaydınız henüz bu hesaba bağlanmamış');
+  });
+
+  it('speaks English when asked', async () => {
+    const res = await exports.default.fetch('https://hr.2earl.com/app?lang=en', {
+      headers: { cookie: await session('usr_ayse') },
+    });
+    const html = await res.text();
+    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('My record');
+    expect(html).toContain('Did the organization keep its promises to you?');
+  });
+
+  it('fails closed and refuses non-members', async () => {
+    const cookie = await session('usr_ayse');
+    await login.testOrgRole(null);
+    expect((await open(cookie)).status).toBe(403);
+    await login.testOrgRole('member');
+    await login.testSetDown(true);
+    const down = await open(cookie);
+    expect(down.status).toBe(503);
+    expect(await down.text()).not.toContain('Tasarım sistemini');
+  });
+
+  it('serves the console script from its own origin', async () => {
+    const res = await exports.default.fetch('https://hr.2earl.com/app/console.js');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/javascript');
+    expect(await res.text()).toContain('x-csrf-token');
+  });
+});
