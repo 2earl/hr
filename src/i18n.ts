@@ -1073,3 +1073,266 @@ const STATUS_EN: StatusText = {
 export function statusText(lang: Lang): StatusText {
   return lang === 'en' ? STATUS_EN : STATUS_TR;
 }
+
+/** The console's workspace: navigation, Today, hiring board, team calendar, settings. */
+export interface WorkspaceText {
+  menu: string;
+  groups: { me: string; org: string; admin: string };
+  nav: Record<
+    'today' | 'me' | 'jobs' | 'people' | 'leave' | 'payroll' | 'settings' | 'audit',
+    string
+  >;
+  signedInAs: string;
+  todayLede: string;
+  waitingForYou: string;
+  nothingWaiting: string;
+  leaveToDecide: (name: string) => string;
+  checkinOwed: (name: string, milestone: string) => string;
+  candidateWaiting: (name: string, job: string) => string;
+  dueBy: (date: string) => string;
+  lateSince: (date: string) => string;
+  covenantToAccept: string;
+  checkinToAnswer: string;
+  counselToRead: string;
+  whatWeOwe: string;
+  whatWeOweLede: string;
+  answersOwed: string;
+  answersLate: (n: number) => string;
+  checkinsOwed: string;
+  covenantsOpen: string;
+  leavePending: string;
+  awayToday: string;
+  nobodyAway: string;
+  newJoiners: string;
+  startsOn: (date: string) => string;
+  promiseOrg: string;
+  promisePerson: string;
+  hiringLede: string;
+  activeCandidates: (n: number) => string;
+  openBoard: string;
+  applied: (date: string) => string;
+  answerBy: (date: string) => string;
+  candidate: string;
+  application: string;
+  messages: string;
+  noMessages: string;
+  touchpoints: string;
+  mirror: string;
+  mirrorLede: string;
+  hire: string;
+  hireLede: string;
+  erase: string;
+  eraseConfirm: string;
+  statusPageNote: string;
+  peopleLede: string;
+  search: string;
+  noDepartment: string;
+  leaveLede: string;
+  teamCalendar: string;
+  prevMonth: string;
+  nextMonth: string;
+  legendAway: string;
+  legendPending: string;
+  legendHoliday: string;
+  legendWeekend: string;
+  toDecide: string;
+  settingsLede: string;
+  responseDays: string;
+  blindDefault: string;
+  retentionDays: string;
+  holidays: string;
+  addHoliday: string;
+  holidayName: string;
+  holidayDate: string;
+  holidayKind: string;
+  holidayKinds: Record<'religious_eid' | 'national' | 'company', string>;
+  auditLede: string;
+  chainOk: (n: number) => string;
+  chainBroken: string;
+  careersPage: string;
+  openings: string;
+  answerDue: string;
+  auditCols: { date: string; action: string; target: string; actor: string };
+}
+
+const WORKSPACE_TR: WorkspaceText = {
+  menu: 'Menü',
+  groups: { me: 'Kendim', org: 'Kurum', admin: 'Yönetim' },
+  nav: {
+    today: 'Bugün',
+    me: 'Kaydım',
+    jobs: 'İşe alım',
+    people: 'Ekip',
+    leave: 'İzin',
+    payroll: 'Bordro',
+    settings: 'Ayarlar',
+    audit: 'Denetim kaydı',
+  },
+  signedInAs: 'Giriş yapan',
+  todayLede: 'Sizi bekleyenler ve kurumun verdiği sözler, bir arada.',
+  waitingForYou: 'Sizi bekleyenler',
+  nothingWaiting: 'Şu an sizi bekleyen bir şey yok.',
+  leaveToDecide: (name) => `${name} izin istiyor`,
+  checkinOwed: (name, milestone) => `${name} ile ${milestone} istişaresi`,
+  candidateWaiting: (name, job) => `${name} cevap bekliyor · ${job}`,
+  dueBy: (date) => `${date} tarihine kadar`,
+  lateSince: (date) => `${date} tarihinden beri gecikmede`,
+  covenantToAccept: 'Emanet sözleşmenizi okuyup kabul edin',
+  checkinToAnswer: 'İstişareye kendi cevabınızı yazın',
+  counselToRead: 'Size yazılan nasihati okuyun',
+  whatWeOwe: 'Kurumun verdiği sözler',
+  whatWeOweLede:
+    'Bu sayılar kimseyi puanlamaz: kurumun adaylara ve çalışanlara henüz yerine getirmediği sözleri gösterir.',
+  answersOwed: 'Cevap bekleyen aday',
+  answersLate: (n) => (n ? `${n} tanesinin süresi geçti` : 'hepsi süresinde'),
+  checkinsOwed: 'Yapılacak istişare',
+  covenantsOpen: 'Kurumun kabul etmediği sözleşme',
+  leavePending: 'Karar bekleyen izin',
+  awayToday: 'Bugün izinde',
+  nobodyAway: 'Bugün izinde kimse yok.',
+  newJoiners: 'Yeni başlayanlar',
+  startsOn: (date) => `başlangıç ${date}`,
+  promiseOrg: 'Kurum',
+  promisePerson: 'Kişi',
+  hiringLede: 'Açık pozisyonlar ve adaylar. Cevap süresi geçenler her zaman önce gelir.',
+  activeCandidates: (n) => `${n} aday süreçte`,
+  openBoard: 'Adayları aç',
+  applied: (date) => `${date} başvurdu`,
+  answerBy: (date) => `cevap ${date}`,
+  candidate: 'Aday',
+  application: 'Başvuru',
+  messages: 'Adaya yazılanlar',
+  noMessages: 'Henüz bir şey yazılmadı.',
+  touchpoints: 'Temas notları',
+  mirror: 'İstişare aynası',
+  mirrorLede: 'Değerlendiricilerin gözlemleri yan yana. Puan yoktur, karar istişareyle insanların.',
+  hire: 'İşe al',
+  hireLede: 'Kişi Ekip’e eklenir, uyum görevleri açılır.',
+  erase: 'Adayın verilerini sil',
+  eraseConfirm:
+    'Aday, değerlendirmeleri ve notlarıyla birlikte kalıcı olarak silinecek. Bu geri alınamaz. Devam edilsin mi?',
+  statusPageNote: 'Aday, yazdıklarınızı kendi başvuru sayfasından okur.',
+  peopleLede: 'Ekipteki herkes. Kişiye tıklayınca profili, uyum görevleri ve emanet kaydı açılır.',
+  search: 'İsim, unvan ya da birim ara',
+  noDepartment: 'Birimi belirtilmemiş',
+  leaveLede: 'Ekip takvimi ve karar bekleyen izinler. Bayramlar ve resmî tatiller izinden düşmez.',
+  teamCalendar: 'Ekip takvimi',
+  prevMonth: '← Önceki ay',
+  nextMonth: 'Sonraki ay →',
+  legendAway: 'İzinde',
+  legendPending: 'Onay bekliyor',
+  legendHoliday: 'Tatil',
+  legendWeekend: 'Hafta sonu',
+  toDecide: 'Karar bekleyenler',
+  settingsLede: 'Kurumun İK ayarları. Değişiklikler denetim kaydına yazılır.',
+  responseDays: 'Adaylara en geç kaç günde cevap verilir (1–30)',
+  blindDefault:
+    'Yeni ilanlarda kör değerlendirme: ilk aşamalarda isim ve iletişim bilgisi gizlenir',
+  retentionDays: 'Sonuçlanan başvurular kaç gün saklanır (30–3650)',
+  holidays: 'Tatil günleri',
+  addHoliday: 'Tatil günü ekle',
+  holidayName: 'Adı',
+  holidayDate: 'Tarih',
+  holidayKind: 'Türü',
+  holidayKinds: { religious_eid: 'Bayram', national: 'Resmî tatil', company: 'Kurum tatili' },
+  auditLede: 'Her işlem, kişisel veri içermeyen ve zincirle bağlı bir kayıt bırakır.',
+  chainOk: (n) => `Zincir sağlam: ${n} kayıt doğrulandı.`,
+  chainBroken: 'Zincir bozuk: kayıtlarda bir değişiklik var.',
+  careersPage: 'Kariyer sayfası',
+  openings: 'İlanlar',
+  answerDue: 'Cevap tarihi',
+  auditCols: { date: 'Tarih', action: 'İşlem', target: 'Konu', actor: 'Yapan' },
+};
+
+const WORKSPACE_EN: WorkspaceText = {
+  menu: 'Menu',
+  groups: { me: 'Me', org: 'Organization', admin: 'Administration' },
+  nav: {
+    today: 'Today',
+    me: 'My record',
+    jobs: 'Hiring',
+    people: 'People',
+    leave: 'Time off',
+    payroll: 'Payroll',
+    settings: 'Settings',
+    audit: 'Audit log',
+  },
+  signedInAs: 'Signed in as',
+  todayLede: 'What waits for you and what the organization has promised, side by side.',
+  waitingForYou: 'Waiting for you',
+  nothingWaiting: 'Nothing is waiting for you right now.',
+  leaveToDecide: (name) => `${name} asks for leave`,
+  checkinOwed: (name, milestone) => `${milestone} check-in with ${name}`,
+  candidateWaiting: (name, job) => `${name} awaits an answer · ${job}`,
+  dueBy: (date) => `by ${date}`,
+  lateSince: (date) => `late since ${date}`,
+  covenantToAccept: 'Read and accept your Amanah covenant',
+  checkinToAnswer: 'Write your own answer to a check-in',
+  counselToRead: 'Read the counsel written for you',
+  whatWeOwe: 'What the organization has promised',
+  whatWeOweLede:
+    'These numbers score no one: they show what the organization still owes its candidates and people.',
+  answersOwed: 'Candidates awaiting an answer',
+  answersLate: (n) => (n ? `${n} past the deadline` : 'all on time'),
+  checkinsOwed: 'Check-ins owed',
+  covenantsOpen: 'Covenants the organization hasn’t accepted',
+  leavePending: 'Leave awaiting a decision',
+  awayToday: 'Away today',
+  nobodyAway: 'Nobody is away today.',
+  newJoiners: 'New joiners',
+  startsOn: (date) => `starts ${date}`,
+  promiseOrg: 'Organization',
+  promisePerson: 'Person',
+  hiringLede: 'Open roles and candidates. Overdue answers always come first.',
+  activeCandidates: (n) => `${n} in process`,
+  openBoard: 'Open candidates',
+  applied: (date) => `applied ${date}`,
+  answerBy: (date) => `answer by ${date}`,
+  candidate: 'Candidate',
+  application: 'Application',
+  messages: 'Written to the candidate',
+  noMessages: 'Nothing written yet.',
+  touchpoints: 'Touchpoint notes',
+  mirror: 'Shura mirror',
+  mirrorLede: 'Reviewers’ observations side by side. No score: the decision is people’s, in shura.',
+  hire: 'Hire',
+  hireLede: 'The person is added to People with onboarding tasks.',
+  erase: 'Erase the candidate’s data',
+  eraseConfirm:
+    'The candidate, with their reviews and notes, will be deleted for good. This can’t be undone. Continue?',
+  statusPageNote: 'The candidate reads what you write on their own application page.',
+  peopleLede: 'Everyone on the team. Open a person for their profile, onboarding and trust ledger.',
+  search: 'Search name, title or department',
+  noDepartment: 'No department',
+  leaveLede:
+    'Team calendar and leave awaiting a decision. Eids and public holidays never count as leave.',
+  teamCalendar: 'Team calendar',
+  prevMonth: '← Previous month',
+  nextMonth: 'Next month →',
+  legendAway: 'Away',
+  legendPending: 'Awaiting approval',
+  legendHoliday: 'Holiday',
+  legendWeekend: 'Weekend',
+  toDecide: 'To decide',
+  settingsLede: 'The organization’s HR settings. Every change is written to the audit log.',
+  responseDays: 'Answer candidates within this many days (1–30)',
+  blindDefault: 'Blind review for new openings: names and contacts hidden in the first stages',
+  retentionDays: 'Keep concluded applications this many days (30–3650)',
+  holidays: 'Holidays',
+  addHoliday: 'Add a holiday',
+  holidayName: 'Name',
+  holidayDate: 'Date',
+  holidayKind: 'Kind',
+  holidayKinds: { religious_eid: 'Eid', national: 'Public holiday', company: 'Company holiday' },
+  auditLede: 'Every action leaves a chained entry with no personal data.',
+  chainOk: (n) => `Chain intact: ${n} entries verified.`,
+  chainBroken: 'Chain broken: entries have been changed.',
+  careersPage: 'Careers page',
+  openings: 'Openings',
+  answerDue: 'Answer due',
+  auditCols: { date: 'Date', action: 'Action', target: 'Subject', actor: 'By' },
+};
+
+export function workspaceText(lang: Lang): WorkspaceText {
+  return lang === 'en' ? WORKSPACE_EN : WORKSPACE_TR;
+}

@@ -77,7 +77,7 @@ describe('/app console', () => {
     for (const p of ['hr:jobs.read', 'hr:people.read', 'hr:leave.read', 'hr:audit.read']) {
       await login.testDeny(p);
     }
-    const res = await open(await session('usr_ayse'));
+    const res = await open(await session('usr_ayse'), '?tab=me');
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     const html = await res.text();
@@ -94,6 +94,8 @@ describe('/app console', () => {
     expect(html).toContain('<script src="/assets/forms.js" defer></script>');
     expect(html).not.toContain('Denetim kaydı');
     expect(html).not.toContain('href="/app?tab=people"');
+    // Today, the default section, is there for everyone.
+    expect((await open(await session('usr_ayse', 'ses_today'))).status).toBe(200);
 
     const audit = await open(await session('usr_ayse', 'ses_2'), '?tab=audit');
     expect(audit.status).toBe(403);
@@ -120,7 +122,7 @@ describe('/app console', () => {
       },
     );
     expect(ok.status).toBe(200);
-    const html = await (await open(cookie)).text();
+    const html = await (await open(cookie, '?tab=me')).text();
     expect(html).toContain('Sizin görüşünüz');
     expect(html).toContain('Mentorluk başlamadı');
   });
@@ -131,12 +133,12 @@ describe('/app console', () => {
     expect(html).toContain('Ayşe Kaya');
     expect(html).toContain('Uyum sürecinde');
     // The admin has no HR record of their own.
-    const mine = await (await open(await session('usr_admin', 'ses_3'))).text();
+    const mine = await (await open(await session('usr_admin', 'ses_3'), '?tab=me')).text();
     expect(mine).toContain('İK kaydınız henüz bu hesaba bağlanmamış');
   });
 
   it('speaks English when asked', async () => {
-    const res = await exports.default.fetch('https://hr.2earl.com/app?lang=en', {
+    const res = await exports.default.fetch('https://hr.2earl.com/app?tab=me&lang=en', {
       headers: { cookie: await session('usr_ayse') },
     });
     const html = await res.text();

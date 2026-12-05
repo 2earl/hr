@@ -110,7 +110,7 @@ describe('person records', () => {
     const people = await (await page(cookie, '?tab=people')).text();
     expect(people).toContain('Yaklaşan istişareler');
     expect(people).toContain('30. gün');
-    expect(people).toContain('gecikti');
+    expect(people).toContain('gecikmede');
 
     const html = await (await page(cookie, `?tab=people&person=${ayse.id}`)).text();
     expect(html).toContain('Emanet sözleşmesi yaz');
@@ -201,8 +201,10 @@ describe('candidate review', () => {
     });
     expect(fb.status).toBe(201);
 
-    const html = await (await page(await session('usr_admin'), `?tab=jobs&job=${job.id}`)).text();
-    expect(html).toContain('Değerlendirmeler (1)');
+    const html = await (
+      await page(await session('usr_admin'), `?tab=jobs&candidate=${cand.id}`)
+    ).text();
+    expect(html).toContain('Değerlendirmeler<span class="count">1</span>');
     expect(html).toContain('Adil ve vakur');
     expect(html).toContain('Temas notu ekle');
     const careers = await (

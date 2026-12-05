@@ -2,37 +2,32 @@ import { Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { holds, isOrgMember, organizationsOf } from '../authz';
 import { escHtml, renderPage } from '../brand';
+import { apiForm, day, field, input, money, select, selectWith, textarea } from '../console/forms';
+import { type Section, pageHead, shell } from '../console/layout';
+import {
+  type PageCtx,
+  renderAudit,
+  renderBoard,
+  renderCandidate,
+  renderHiring,
+  renderPeople,
+  renderSettings,
+  renderTimeOff,
+  renderToday,
+} from '../console/pages';
 import { loadSession, recentStrongSignIn } from '../session';
 import type { HrPermission } from '../domain/authz-manifest';
-import {
-  ADAB_SIGNALS,
-  ASYMMETRIC_PROMPTS,
-  BLAME_POSTURES,
-  CORRECTION_RESPONSES,
-  CREDIT_POSTURES,
-  GHIBA_RESTRAINTS,
-  TOUCHPOINT_CONTEXTS,
-} from '../domain/firasah';
-import {
-  canTransitionCandidateStage,
-  EMPLOYMENT_TYPES,
-  REMOTE_POLICIES,
-} from '../domain/recruiting';
-import {
-  CANDIDATE_MESSAGE_KINDS,
-  isSlaOverdue,
-  redactCandidateForBlindReview,
-} from '../domain/stewardship';
+import {} from '../domain/firasah';
+import {} from '../domain/recruiting';
+import {} from '../domain/stewardship';
 import {
   canAcknowledgeCovenant,
   canReadLedger,
   canReadNaseehah,
   canRecordAbout,
-  dueCheckins,
   ledgerCapacities,
 } from '../domain/trust-ledger';
 import { isValidMonth } from '../domain/payroll';
-import type { CandidateStage } from '../domain/types';
 import type { AppEnv } from '../http';
 import {
   type ConsoleText,
@@ -42,6 +37,7 @@ import {
   type PeopleOpsText,
   peopleOpsText,
   t,
+  workspaceText,
 } from '../i18n';
 import { loadPayrollSummary } from './org';
 import { loginSignOutUrl, resolveLang } from '../lang';
@@ -54,8 +50,6 @@ import { clientId } from '../auth/oidc';
  * `/assets/forms.js` with the session’s CSRF token.
  */
 export const appUiRoutes = new Hono<AppEnv>();
-
-type Tab = 'me' | 'jobs' | 'people' | 'leave' | 'payroll' | 'audit';
 
 const CONSOLE_PERMISSIONS: readonly HrPermission[] = [
   'hr:jobs.read',
@@ -71,16 +65,15 @@ const CONSOLE_PERMISSIONS: readonly HrPermission[] = [
   'hr:org.admin',
 ];
 
-const STAFF_TABS: readonly { tab: Exclude<Tab, 'me'>; permission: HrPermission }[] = [
-  { tab: 'jobs', permission: 'hr:jobs.read' },
-  { tab: 'people', permission: 'hr:people.read' },
-  { tab: 'leave', permission: 'hr:leave.read' },
-  { tab: 'payroll', permission: 'hr:org.admin' },
-  { tab: 'audit', permission: 'hr:audit.read' },
-];
-
-const day = (unixSeconds: number | null | undefined) =>
-  unixSeconds ? new Date(unixSeconds * 1000).toISOString().slice(0, 10) : '';
+/** What opens each section (login decides; the APIs behind every form check again). */
+const SECTION_NEEDS: Readonly<Record<Exclude<Section, 'today' | 'me'>, readonly HrPermission[]>> = {
+  jobs: ['hr:jobs.read'],
+  people: ['hr:people.read'],
+  leave: ['hr:leave.read'],
+  payroll: ['hr:org.admin'],
+  settings: ['hr:org.admin', 'hr:leave.approve'],
+  audit: ['hr:audit.read'],
+};
 
 const label = (text: ConsoleText, code: string) => escHtml(text.labels[code] ?? code);
 
@@ -162,7 +155,6 @@ appUiRoutes.get('/app', async (c) => {
   const session = await loadSession(c);
   if (!session) return c.redirect('/auth/login?next=/app', 302);
 
-  const queryLang = c.req.query('lang');
   const lang = await resolveLang(c, session.user_id);
   const dict = t(lang);
   const text = consoleText(lang);
@@ -219,8 +211,13 @@ appUiRoutes.get('/app', async (c) => {
     return c.html(notice(lang, dict.brandName, text.authUnavailable), 503);
   }
   if (!member) return c.html(notice(lang, dict.brandName, text.notMember), 403);
-  const allowed = new Set<Tab>(['me']);
-  for (const s of STAFF_TABS) if (can.has(s.permission)) allowed.add(s.tab);
+  const allowed = new Set<Section>(['today', 'me']);
+  for (const [section, needs] of Object.entries(SECTION_NEEDS) as [
+    Section,
+    readonly HrPermission[],
+  ][]) {
+    if (needs.some((p) => can.has(p))) allowed.add(section);
+  }
 
   const org = await c.env.DB.prepare('SELECT id, name, slug, status FROM orgs WHERE id = ?')
     .bind(orgId)
@@ -230,22 +227,62 @@ appUiRoutes.get('/app', async (c) => {
     return c.html(page(lang, text.setupTitle, renderSetup(orgId, text), session.csrf_token));
   }
 
-  const requested = c.req.query('tab') as Tab | undefined;
-  const tab: Tab = requested ?? 'me';
-  const langParam = queryLang ? `&lang=${lang}` : '';
+  const requested = c.req.query('tab');
+  const tab: Section =
+    requested === 'audit' ||
+    requested === 'jobs' ||
+    requested === 'people' ||
+    requested === 'leave' ||
+    requested === 'payroll' ||
+    requested === 'settings' ||
+    requested === 'me'
+      ? requested
+      : 'today';
+  const ws = workspaceText(lang);
+  const strong = recentStrongSignIn(session.aal2_at);
+  const ctx: PageCtx = {
+    db: c.env.DB,
+    org,
+    lang,
+    dict,
+    text,
+    ops,
+    ws,
+    can,
+    userId: session.user_id,
+    now,
+    strong,
+  };
 
   let contentHtml: string;
-  let status: 200 | 403 = 200;
-  if (!allowed.has(tab)) {
+  let status: 200 | 403 | 404 = 200;
+  let crumb = ws.nav[tab];
+  const forbidden = () => {
     status = 403;
-    contentHtml = `<section class="card"><p>${escHtml(text.forbiddenTab)}</p></section>`;
+    return `<section class="panel"><div class="panel-body"><p>${escHtml(text.forbiddenTab)}</p></div></section>`;
+  };
+  const missing = () => {
+    status = 404;
+    return `<section class="panel"><div class="panel-body"><p>${escHtml(text.nothingYet)}</p></div></section>`;
+  };
+  const today = await renderToday(ctx);
+  if (!allowed.has(tab)) {
+    contentHtml = forbidden();
+  } else if (tab === 'today') {
+    contentHtml = today.html;
   } else if (tab === 'me') {
-    contentHtml = await renderMyRecord(c.env.DB, orgId, session.user_id, text, can);
+    contentHtml = `${pageHead(ws.nav.me)}${await renderMyRecord(c.env.DB, org.id, session.user_id, text, can)}`;
+  } else if (tab === 'jobs' && c.req.query('candidate')) {
+    crumb = ws.candidate;
+    contentHtml = can.has('hr:candidates.read')
+      ? ((await renderCandidate(ctx, c.req.query('candidate') ?? '')) ?? missing())
+      : forbidden();
   } else if (tab === 'jobs' && c.req.query('job')) {
     contentHtml = can.has('hr:candidates.read')
-      ? await renderCandidates(c.env.DB, org, c.req.query('job') ?? '', text, lang, can, now)
-      : `<section class="card"><p>${escHtml(text.forbiddenTab)}</p></section>`;
-    if (!can.has('hr:candidates.read')) status = 403;
+      ? ((await renderBoard(ctx, c.req.query('job') ?? '')) ?? missing())
+      : forbidden();
+  } else if (tab === 'jobs') {
+    contentHtml = await renderHiring(ctx);
   } else if (tab === 'people' && c.req.query('person')) {
     contentHtml = await renderPerson(
       c.env.DB,
@@ -257,42 +294,54 @@ appUiRoutes.get('/app', async (c) => {
       lang,
       can,
       session.user_id,
-      recentStrongSignIn(session.aal2_at),
+      strong,
     );
+  } else if (tab === 'people') {
+    contentHtml = await renderPeople(ctx, addPersonForm(ctx));
+  } else if (tab === 'leave') {
+    contentHtml = await renderTimeOff(ctx, c.req.query('month'));
   } else if (tab === 'payroll') {
     // Pay is shown after a strong sign-in only, the same rule as the payroll API.
-    contentHtml = recentStrongSignIn(session.aal2_at)
-      ? await renderPayroll(c.env.DB, org, c.req.query('month'), ops, dict, lang)
-      : stepUpCard(ops);
+    contentHtml = `${pageHead(ws.nav.payroll, ops.payrollNote)}${
+      strong
+        ? await renderPayroll(c.env.DB, org, c.req.query('month'), ops, dict, lang)
+        : stepUpCard(ops)
+    }`;
+  } else if (tab === 'settings') {
+    contentHtml = await renderSettings(ctx, stepUpCard(ops));
   } else {
-    contentHtml = await renderStaffTab(c.env.DB, org, tab, text, dict, lang, can, session.user_id);
+    contentHtml = await renderAudit(ctx);
   }
 
-  const order: Tab[] = ['me', 'jobs', 'people', 'leave', 'payroll', 'audit'];
-  const nav = order
-    .filter((k) => allowed.has(k))
-    .map(
-      (k) =>
-        `<a class="badge" style="margin-right:0.5rem;text-decoration:none;${tab === k ? 'border-color:var(--action);font-weight:600' : ''}" href="/app?tab=${k}${langParam}"${tab === k ? ' aria-current="page"' : ''}>${escHtml(k === 'payroll' ? ops.payrollTab : text.tabs[k])}</a>`,
-    )
-    .join('');
-
   return c.html(
-    page(
+    renderPage(
       lang,
-      org.name,
-      `<nav class="topbar">
-        <a class="brandmark" href="/">${escHtml(dict.brandName)}</a>
-        <span><a href="/app?tab=${tab}&lang=${lang === 'en' ? 'tr' : 'en'}">${lang === 'en' ? 'Türkçe' : 'English'}</a> ·
-        <form data-api="/auth/logout" data-redirect="${escHtml(loginSignOutUrl(c.env.LOGIN_ORIGIN, clientId(c.env.ORIGIN), `${c.env.ORIGIN}/`))}" data-error="${escHtml(text.saveFailed)}" style="display:inline"><button class="linklike" type="submit">${escHtml(dict.signOut)}</button><span role="status"></span></form></span>
-      </nav>
-      <header style="margin:1.5rem 0">
-        <h1>${escHtml(org.name)}</h1>
-        <p class="muted">${escHtml(dict.brandName)} · <a href="/careers/${escHtml(org.slug)}">/careers/${escHtml(org.slug)}</a> · <a href="/app/org">${escHtml(text.changeOrg)}</a></p>
-        <nav style="margin-top:1rem" aria-label="${escHtml(dict.brandName)}">${nav}</nav>
-      </header>
-      ${contentHtml}`,
-      session.csrf_token,
+      `${crumb} · ${org.name}`,
+      shell(
+        {
+          lang,
+          ws,
+          brandName: dict.brandName,
+          org,
+          current: tab,
+          allowed,
+          counts: { today: today.waiting },
+          changeOrgLabel: text.changeOrg,
+          signOut: {
+            label: dict.signOut,
+            redirect: loginSignOutUrl(
+              c.env.LOGIN_ORIGIN,
+              clientId(c.env.ORIGIN),
+              `${c.env.ORIGIN}/`,
+            ),
+            error: text.saveFailed,
+          },
+          userLabel: session.user_id,
+          crumb,
+        },
+        contentHtml,
+      ),
+      { csrf: session.csrf_token, workspace: true },
     ),
     status,
   );
@@ -304,50 +353,6 @@ interface OrgRow {
   slug: string;
   status: string;
 }
-
-interface FormSpec {
-  api: string;
-  submit: string;
-  error: string;
-  inner?: string;
-  method?: 'POST' | 'PATCH';
-  extra?: Record<string, string | boolean>;
-  bool?: string;
-  number?: string;
-  quiet?: boolean;
-  /** Asked before sending (for acts that close something). */
-  confirm?: string;
-}
-
-/** A `<form data-api>` handled by `/assets/forms.js`; the API it posts to decides again. */
-function apiForm(f: FormSpec): string {
-  const attrs = [
-    `data-api="${escHtml(f.api)}"`,
-    `data-error="${escHtml(f.error)}"`,
-    f.method && f.method !== 'POST' ? `data-method="${f.method}"` : '',
-    f.extra ? `data-extra="${escHtml(JSON.stringify(f.extra))}"` : '',
-    f.bool ? `data-bool="${f.bool}"` : '',
-    f.number ? `data-number="${f.number}"` : '',
-    f.confirm ? `data-confirm="${escHtml(f.confirm)}"` : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return `<form ${attrs}>${f.inner ?? ''}<button class="${f.quiet ? 'btn-quiet' : 'btn'}" type="submit">${escHtml(f.submit)}</button><p role="status" aria-live="polite"></p></form>`;
-}
-
-const input = (
-  name: string,
-  labelText: string,
-  type = 'text',
-  extra = 'required',
-  hint = '',
-): string =>
-  `<label class="field"><span>${escHtml(labelText)}</span><input type="${type}" name="${name}" ${extra} />${hint ? `<small class="muted">${escHtml(hint)}</small>` : ''}</label>`;
-
-const select = (name: string, labelText: string, options: [string, string][]): string =>
-  `<label class="field"><span>${escHtml(labelText)}</span><select name="${name}" required>${options
-    .map(([v, l]) => `<option value="${escHtml(v)}">${escHtml(l)}</option>`)
-    .join('')}</select></label>`;
 
 function renderSetup(orgId: string, text: ConsoleText): string {
   return `<section class="card">
@@ -364,513 +369,29 @@ function renderSetup(orgId: string, text: ConsoleText): string {
   </section>`;
 }
 
-const STAGES: readonly CandidateStage[] = ['applied', 'meet_first', 'interview', 'offer', 'hired'];
-
-async function renderStaffTab(
-  db: D1Database,
-  org: OrgRow,
-  tab: Exclude<Tab, 'me' | 'payroll'>,
-  text: ConsoleText,
-  dict: Dictionary,
-  lang: Lang,
-  can: ReadonlySet<HrPermission>,
-  userId: string,
-): Promise<string> {
-  const orgId = org.id;
-  const api = `/v1/orgs/${encodeURIComponent(orgId)}`;
-  const empty = `<p class="muted">${escHtml(text.empty[tab])}</p>`;
-  const words = dict as unknown as Record<string, string>;
-  const langParam = lang === 'en' ? '&lang=en' : '';
-
-  if (tab === 'people') {
-    const ops = peopleOpsText(lang);
-    const [rowsRes, checkinsRes] = await db.batch([
-      db
-        .prepare(
-          `SELECT p.id, p.full_name, p.title, p.department, p.status, p.start_date, m.user_id AS manager_user_id
-           FROM people p LEFT JOIN people m ON m.id = p.manager_id AND m.org_id = p.org_id
-           WHERE p.org_id = ? ORDER BY p.full_name ASC LIMIT 500`,
-        )
-        .bind(orgId),
-      db
-        .prepare(
-          "SELECT person_id, milestone FROM shura_checkins WHERE org_id = ? AND milestone != 'periodic'",
-        )
-        .bind(orgId),
-    ]);
-    const rows = (rowsRes?.results ?? []) as {
-      id: string;
-      full_name: string;
-      title: string;
-      department: string;
-      status: string;
-      start_date: string;
-      manager_user_id: string | null;
-    }[];
-    const recorded = new Map<string, Set<string>>();
-    for (const r of (checkinsRes?.results ?? []) as { person_id: string; milestone: string }[]) {
-      const set = recorded.get(r.person_id) ?? new Set<string>();
-      set.add(r.milestone);
-      recorded.set(r.person_id, set);
-    }
-    const steward = can.has('hr:people.write');
-    const today = new Date(systemClock.now() * 1000).toISOString().slice(0, 10);
-    // Check-ins owed: to stewards for everyone, to a manager for their own reports.
-    const due = rows
-      .filter((p) => p.status !== 'terminated' && (steward || p.manager_user_id === userId))
-      .flatMap((p) =>
-        dueCheckins(p.start_date, today, recorded.get(p.id) ?? new Set()).map((d) => ({ p, d })),
-      )
-      .sort((a, b) => (a.d.due < b.d.due ? -1 : 1));
-    const dueHtml = due.length
-      ? `<section class="card"><h3>${escHtml(ops.dueCheckins)}</h3>${due
-          .map(
-            ({ p, d }) =>
-              `<p><a href="/app?tab=people&person=${encodeURIComponent(p.id)}${langParam}">${escHtml(p.full_name)}</a> · ${label(text, d.milestone)} ${escHtml(ops.dueOn(d.due))}${d.late ? ` <span class="sla-late">${escHtml(ops.late)}</span>` : ''}</p>`,
-          )
-          .join('')}</section>`
-      : '';
-    const form = steward
-      ? `<details class="card"><summary>${escHtml(text.addPerson)}</summary>${apiForm({
-          api: `${api}/people`,
-          submit: text.save,
-          error: text.saveFailed,
-          inner: `<div class="row">${input('full_name', text.fullName, 'text', 'required minlength="2" maxlength="120"')}${input('email', text.email, 'email', 'required maxlength="180"')}</div>
-            <div class="row">${input('title', text.title, 'text', 'maxlength="120"')}${input('department', text.department, 'text', 'maxlength="80"')}</div>
-            <div class="row">${select(
-              'employment_type',
-              text.employmentType,
-              (['full_time', 'part_time', 'contractor', 'intern'] as const).map((k) => [
-                k,
-                words[k === 'contractor' ? 'contract' : k] ?? k,
-              ]),
-            )}${input('start_date', text.startDate, 'date')}</div>
-            ${input('user_id', text.loginUserId, 'text', 'maxlength="80"', text.loginUserIdHint)}`,
-        })}</details>`
-      : '';
-    const list = rows.length
-      ? rows
-          .map(
-            (p) =>
-              `<div class="card"><a href="/app?tab=people&person=${encodeURIComponent(p.id)}${langParam}"><strong>${escHtml(p.full_name)}</strong></a> · <span class="muted">${escHtml(p.title)}${p.department ? ` (${escHtml(p.department)})` : ''}</span> <span class="badge">${label(text, p.status)}</span></div>`,
-          )
-          .join('')
-      : empty;
-    return dueHtml + form + list;
-  }
-
-  if (tab === 'leave') {
-    const [rows, holidays, policyList] = await db.batch([
-      db
-        .prepare(
-          `SELECT lr.id, lr.start_date, lr.end_date, lr.days, lr.status, lr.reason, p.full_name, p.user_id
-           FROM leave_requests lr JOIN people p ON p.id = lr.person_id AND p.org_id = lr.org_id
-           WHERE lr.org_id = ? AND (? = 1 OR p.user_id = ?)
-           ORDER BY (lr.status = 'pending') DESC, lr.created_at DESC LIMIT 100`,
-        )
-        // Others' leave (reasons, sick leave) only for approvers; everyone else sees their own.
-        .bind(orgId, can.has('hr:leave.approve') ? 1 : 0, userId),
-      db.prepare('SELECT COUNT(*) AS n FROM org_holidays WHERE org_id = ?').bind(orgId),
-      db
-        .prepare(
-          'SELECT name, leave_type, annual_days FROM leave_policies WHERE org_id = ? ORDER BY name ASC',
-        )
-        .bind(orgId),
-    ]);
-    const policyRows = (policyList?.results ?? []) as {
-      name: string;
-      leave_type: string;
-      annual_days: number;
-    }[];
-    const requests = (rows?.results ?? []) as {
-      id: string;
-      start_date: string;
-      end_date: string;
-      days: number;
-      status: string;
-      reason: string;
-      full_name: string;
-      user_id: string | null;
-    }[];
-    const holidayCount = ((holidays?.results ?? [])[0] as { n: number } | undefined)?.n ?? 0;
-    const approver = can.has('hr:leave.approve');
-    const calendar = `<section class="card"><h3>${escHtml(text.holidaysTitle)}</h3><p class="muted">${escHtml(text.holidaysCount(holidayCount))}</p>${
-      approver && holidayCount === 0
-        ? apiForm({
-            api: `${api}/leave/holidays/seed-tr`,
-            submit: text.seedHolidays,
-            error: text.saveFailed,
-            quiet: true,
-          })
-        : ''
-    }</section>`;
-    const list = requests.length
-      ? requests
-          .map((r) => {
-            const own = r.user_id === userId;
-            const decide =
-              r.status === 'pending' && approver
-                ? own
-                  ? `<p class="muted">${escHtml(text.ownLeaveNote)}</p>`
-                  : `<div class="inline-forms">${apiForm({
-                      api: `${api}/leave/requests/${encodeURIComponent(r.id)}/decision`,
-                      extra: { decision: 'approved' },
-                      submit: text.approve,
-                      error: text.saveFailed,
-                    })}${apiForm({
-                      api: `${api}/leave/requests/${encodeURIComponent(r.id)}/decision`,
-                      extra: { decision: 'rejected' },
-                      submit: text.reject,
-                      error: text.saveFailed,
-                      quiet: true,
-                    })}</div>`
-                : '';
-            return `<div class="card"><strong>${escHtml(r.full_name)}</strong> · ${escHtml(r.start_date)} → ${escHtml(r.end_date)} (${r.days}) <span class="badge">${label(text, r.status)}</span>${r.reason ? `<p class="muted">${escHtml(r.reason)}</p>` : ''}${decide}</div>`;
-          })
-          .join('')
-      : empty;
-    const policiesHtml = `<section class="card"><h3>${escHtml(text.policies)}</h3>${
-      policyRows.length
-        ? policyRows
-            .map(
-              (p) =>
-                `<p>${escHtml(p.name)} <span class="badge">${label(text, p.leave_type)}</span> <span class="muted">${p.annual_days}</span></p>`,
-            )
-            .join('')
-        : `<p class="muted">${escHtml(text.noPolicies)}</p>`
-    }${
-      approver
-        ? `<details><summary>${escHtml(text.addPolicy)}</summary>${apiForm({
-            api: `${api}/leave/policies`,
-            submit: text.save,
-            error: text.saveFailed,
-            number: 'annual_days',
-            inner: `<div class="row">${input('name', text.policyName, 'text', 'required minlength="2" maxlength="80"')}${select(
-              'leave_type',
-              text.leaveType,
-              (['annual', 'sick', 'parental', 'unpaid', 'other'] as const).map((k) => [
-                k,
-                text.labels[k] ?? k,
-              ]),
-            )}${input('annual_days', text.annualDays, 'number', 'required min="0" max="365" step="0.5"')}</div>`,
-          })}</details>`
-        : ''
-    }</section>`;
-    return calendar + policiesHtml + list;
-  }
-
-  if (tab === 'audit') {
-    const rows = await db
-      .prepare(
-        'SELECT seq, action, target_type, target_id, at FROM audit_logs WHERE org_id = ? ORDER BY seq DESC LIMIT 100',
-      )
-      .bind(orgId)
-      .all<{ seq: number; action: string; target_type: string; target_id: string; at: number }>();
-    return rows.results.length
-      ? rows.results
-          .map(
-            (l) =>
-              `<div class="card">#${l.seq} <strong>${escHtml(l.action)}</strong> · <span class="muted">${escHtml(l.target_type)}:${escHtml(l.target_id)} · ${day(l.at)}</span></div>`,
-          )
-          .join('')
-      : empty;
-  }
-
-  // Jobs
-  const rows = await db
-    .prepare(
-      `SELECT j.id, j.slug, j.title, j.department, j.location, j.status,
-              (SELECT COUNT(*) FROM candidates c WHERE c.org_id = j.org_id AND c.job_id = j.id AND c.stage NOT IN ('hired', 'archived')) AS open_candidates
-       FROM jobs j WHERE j.org_id = ? ORDER BY j.created_at DESC LIMIT 100`,
-    )
-    .bind(orgId)
-    .all<{
-      id: string;
-      slug: string;
-      title: string;
-      department: string;
-      location: string;
-      status: string;
-      open_candidates: number;
-    }>();
-  const writer = can.has('hr:jobs.write');
-  const prompts: [string, string][] = [
-    ['', text.ownPrompt],
-    ...ASYMMETRIC_PROMPTS.map((p): [string, string] => {
-      const q = lang === 'en' ? p.prompt_en : p.prompt_tr;
-      return [q, q];
-    }),
-  ];
-  const form = writer
-    ? `<details class="card"><summary>${escHtml(text.newJob)}</summary>${apiForm({
-        api: `${api}/jobs`,
-        submit: text.createJob,
-        error: text.saveFailed,
-        inner: `${input('title', text.jobTitle, 'text', 'required minlength="2" maxlength="140"')}
-          <div class="row">${input('department', text.department, 'text', 'required minlength="2" maxlength="80"')}${input('location', text.location, 'text', 'required minlength="2" maxlength="120"')}</div>
-          <div class="row">${select(
-            'employment_type',
-            text.employmentType,
-            EMPLOYMENT_TYPES.map((k) => [k, words[k] ?? k]),
-          )}${select(
-            'remote_policy',
-            text.remotePolicy,
-            REMOTE_POLICIES.map((k) => [k, words[k] ?? k]),
-          )}</div>
-          <label class="field"><span>${escHtml(text.description)}</span><textarea name="description" required minlength="10" maxlength="20000" rows="6"></textarea></label>
-          <label class="field"><span>${escHtml(text.requirements)}</span><textarea name="requirements" maxlength="10000" rows="4"></textarea></label>
-          ${select('values_prompt', text.meetFirstPrompt, prompts).replace(' required', '')}`,
-      })}</details>`
-    : '';
-  const list = rows.results.length
-    ? rows.results
-        .map((j) => {
-          const next =
-            j.status === 'published'
-              ? { status: 'closed', label: text.close }
-              : j.status === 'closed'
-                ? { status: 'published', label: text.reopen }
-                : j.status === 'draft'
-                  ? { status: 'published', label: text.publish }
-                  : null;
-          const actions = [
-            can.has('hr:candidates.read')
-              ? `<a class="btn-quiet" href="/app?tab=jobs&job=${encodeURIComponent(j.id)}${langParam}">${escHtml(text.candidates)} (${j.open_candidates})</a>`
-              : '',
-            j.status === 'published'
-              ? `<a href="/careers/${escHtml(org.slug)}#${escHtml(j.slug)}">${escHtml(text.careersPage)}</a>`
-              : '',
-            writer && next
-              ? apiForm({
-                  api: `${api}/jobs/${encodeURIComponent(j.id)}`,
-                  method: 'PATCH',
-                  extra: { status: next.status },
-                  submit: next.label,
-                  error: text.saveFailed,
-                  quiet: next.status === 'closed',
-                })
-              : '',
-          ]
-            .filter(Boolean)
-            .join('');
-          return `<div class="card"><strong>${escHtml(j.title)}</strong> · <span class="muted">${escHtml(j.department)} · ${escHtml(j.location)}</span> <span class="badge">${label(text, j.status)}</span>${actions ? `<div class="inline-forms">${actions}</div>` : ''}</div>`;
-        })
-        .join('')
-    : empty;
-  return form + list;
-}
-
-interface CandidateViewRow {
-  id: string;
-  full_name: string;
-  email: string;
-  phone: string | null;
-  linkedin_url: string | null;
-  portfolio_url: string | null;
-  meet_first_note: string;
-  stage: CandidateStage;
-  sla_due_at: number | null;
-  last_responded_at: number | null;
-  created_at: number;
-}
-
-/** One opening's candidates: stage, overdue answers, stage moves and courteous replies. */
-async function renderCandidates(
-  db: D1Database,
-  org: OrgRow,
-  jobId: string,
-  text: ConsoleText,
-  lang: Lang,
-  can: ReadonlySet<HrPermission>,
-  now: number,
-): Promise<string> {
-  const back = `<p><a href="/app?tab=jobs${lang === 'en' ? '&lang=en' : ''}">${escHtml(text.backToJobs)}</a></p>`;
-  const job = await db
-    .prepare('SELECT id, title, blind_review FROM jobs WHERE id = ? AND org_id = ?')
-    .bind(jobId, org.id)
-    .first<{ id: string; title: string; blind_review: number }>();
-  if (!job) return `${back}<p class="muted">${escHtml(text.empty.jobs)}</p>`;
-  const rows = await db
-    .prepare(
-      `SELECT id, full_name, email, phone, linkedin_url, portfolio_url, meet_first_note, stage,
-              sla_due_at, last_responded_at, created_at
-       FROM candidates WHERE org_id = ? AND job_id = ? ORDER BY created_at DESC LIMIT 200`,
-    )
-    .bind(org.id, job.id)
-    .all<CandidateViewRow>();
-  const api = `/v1/orgs/${encodeURIComponent(org.id)}/candidates`;
-  const writer = can.has('hr:candidates.write');
-  const words = text.messageKinds;
-  const candidates = rows.results
-    .map((cand) => ({
-      cand: redactCandidateForBlindReview(cand, job.blind_review === 1),
-      overdue: isSlaOverdue(cand.sla_due_at, cand.last_responded_at, cand.stage, now),
-    }))
-    // Overdue first: they have waited longest for an answer.
-    .sort((a, b) => Number(b.overdue) - Number(a.overdue));
-
-  // Reviews and touchpoints, shown only to those who may read candidates (human shura only).
-  const ops = peopleOpsText(lang);
-  const fbRows = await db
-    .prepare(
-      `SELECT f.candidate_id, f.stage, f.score, f.recommendation, f.notes, f.credit_posture,
-              f.blame_posture, f.correction_response, f.ghiba_restraint, f.created_at
-       FROM candidate_feedback f JOIN candidates c ON c.id = f.candidate_id AND c.org_id = f.org_id
-       WHERE f.org_id = ? AND c.job_id = ? ORDER BY f.created_at DESC`,
-    )
-    .bind(org.id, job.id)
-    .all<{
-      candidate_id: string;
-      stage: string;
-      score: number;
-      recommendation: string;
-      notes: string;
-      credit_posture: string | null;
-      blame_posture: string | null;
-      correction_response: string | null;
-      ghiba_restraint: string | null;
-      created_at: number;
-    }>();
-  const byCandidate = new Map<string, typeof fbRows.results>();
-  for (const f of fbRows.results) {
-    const list = byCandidate.get(f.candidate_id) ?? [];
-    list.push(f);
-    byCandidate.set(f.candidate_id, list);
-  }
-  const markerKeys = [
-    ['credit_posture', CREDIT_POSTURES],
-    ['blame_posture', BLAME_POSTURES],
-    ['correction_response', CORRECTION_RESPONSES],
-    ['ghiba_restraint', GHIBA_RESTRAINTS],
-  ] as const;
-  const opt = (k: string) => escHtml(ops.options[k] ?? k);
-  const reviewBlock = (candidateId: string, stage: string): string => {
-    const reviews = byCandidate.get(candidateId) ?? [];
-    const listHtml = reviews
-      .map(
-        (
-          f,
-        ) => `<div class="notice" style="margin-bottom:0.5rem"><strong>${opt(`recommendation.${f.recommendation}`)}</strong> · ${f.score}/5 · <span class="muted">${escHtml(words[f.stage] ?? f.stage)} · ${day(f.created_at)}</span>
-          ${f.notes ? `<p style="white-space:pre-line;margin:0.4rem 0 0">${escHtml(f.notes)}</p>` : ''}
-          <p class="muted" style="margin:0.4rem 0 0">${markerKeys
-            .flatMap(([k]) => {
-              const v = f[k];
-              return v ? [opt(`${k}.${v}`)] : [];
-            })
-            .join(' · ')}</p></div>`,
-      )
-      .join('');
-    const forms = writer
-      ? `${apiForm({
-          api: `${api}/${encodeURIComponent(candidateId)}/feedback`,
-          submit: ops.writeReview,
-          error: text.saveFailed,
-          number: 'score',
-          extra: { stage },
-          inner: `<div class="row">${select(
-            'recommendation',
-            ops.recommendation,
-            (['strong_yes', 'yes', 'neutral', 'no', 'strong_no'] as const).map(
-              (k): [string, string] => [k, ops.options[`recommendation.${k}`] ?? k],
-            ),
-          )}${input('score', ops.score, 'number', 'required min="1" max="5" step="1"')}</div>
-            <label class="field"><span>${escHtml(ops.notes)}</span><textarea name="notes" maxlength="5000" rows="3"></textarea></label>
-            <p class="muted">${escHtml(ops.observationsHint)}</p>
-            <div class="row">${markerKeys
-              .map(([k, values]) =>
-                selectWith(
-                  k,
-                  ops.markers[k],
-                  [
-                    ['', '—'],
-                    ...values.map((v): [string, string] => [v, ops.options[`${k}.${v}`] ?? v]),
-                  ],
-                  '',
-                ),
-              )
-              .join('')}</div>`,
-        })}
-        <details><summary>${escHtml(ops.addTouchpoint)}</summary>${apiForm({
-          api: `${api}/${encodeURIComponent(candidateId)}/touchpoints`,
-          submit: text.save,
-          error: text.saveFailed,
-          bool: 'promise_kept',
-          inner: `<div class="row">${select(
-            'context',
-            ops.context,
-            TOUCHPOINT_CONTEXTS.map((v): [string, string] => [v, ops.options[`context.${v}`] ?? v]),
-          )}${select(
-            'adab_signal',
-            ops.adabSignal,
-            ADAB_SIGNALS.map((v): [string, string] => [v, ops.options[`adab_signal.${v}`] ?? v]),
-          )}${selectWith(
-            'promise_kept',
-            ops.promiseKept,
-            [
-              ['', ops.notApplicable],
-              ['true', text.yes],
-              ['false', text.notYet],
-            ],
-            '',
-          )}</div>
-            <label class="field"><span>${escHtml(ops.notes)}</span><textarea name="note" maxlength="2000" rows="2"></textarea></label>`,
-        })}</details>`
-      : '';
-    if (!listHtml && !forms) return '';
-    return `<details><summary>${escHtml(ops.feedback)} (${reviews.length})</summary>${listHtml}${forms}</details>`;
-  };
-
-  const list = candidates.length
-    ? candidates
-        .map(({ cand, overdue }) => {
-          const moves = writer
-            ? STAGES.filter(
-                (st) => st !== cand.stage && canTransitionCandidateStage(cand.stage, st),
-              )
-                .map((st) =>
-                  apiForm({
-                    api: `${api}/${encodeURIComponent(cand.id)}/stage`,
-                    extra: { stage: st },
-                    submit: words[st] ?? st,
-                    error: text.saveFailed,
-                    quiet: true,
-                  }),
-                )
-                .join('')
-            : '';
-          const replies =
-            writer && cand.stage !== 'archived' && cand.stage !== 'hired'
-              ? CANDIDATE_MESSAGE_KINDS.map((k) =>
-                  apiForm({
-                    api: `${api}/${encodeURIComponent(cand.id)}/respond`,
-                    extra: { kind: k, lang },
-                    submit: words[k] ?? k,
-                    error: text.saveFailed,
-                    quiet: true,
-                    ...(k === 'dignified_closure' ? { confirm: ops.confirmClosure } : {}),
-                  }),
-                ).join('')
-              : '';
-          const links = [cand.linkedin_url, cand.portfolio_url]
-            .filter((u): u is string => Boolean(u && /^https?:\/\//i.test(u)))
-            .map(
-              (u) => `<a href="${escHtml(u)}" rel="noopener noreferrer nofollow">${escHtml(u)}</a>`,
-            )
-            .join(' · ');
-          return `<article class="card">
-            <p><strong>${escHtml(cand.full_name)}</strong> <span class="badge">${escHtml(words[cand.stage] ?? label(text, cand.stage))}</span>
-              ${overdue ? `<span class="sla-late">${escHtml(text.overdue)}</span>` : ''}
-              <span class="muted">${day(cand.created_at)}</span></p>
-            <p class="muted">${escHtml(cand.email)}${cand.phone ? ` · ${escHtml(cand.phone)}` : ''}${links ? ` · ${links}` : ''}</p>
-            ${cand.meet_first_note ? `<p style="white-space:pre-line">${escHtml(cand.meet_first_note)}</p>` : ''}
-            ${moves ? `<div class="inline-forms"><span class="muted">${escHtml(text.moveTo)}</span>${moves}</div>` : ''}
-            ${replies ? `<div class="inline-forms"><span class="muted">${escHtml(text.reply)}</span>${replies}</div>` : ''}
-            ${reviewBlock(cand.id, cand.stage)}
-          </article>`;
-        })
-        .join('')
-    : `<p class="muted">${escHtml(text.noCandidates)}</p>`;
-  return `${back}<h2>${escHtml(job.title)} — ${escHtml(text.candidates)}</h2>${list}`;
+/** Add a person (people stewards). */
+function addPersonForm(ctx: PageCtx): string {
+  const { text, can, org } = ctx;
+  if (!can.has('hr:people.write')) return '';
+  const words = ctx.dict as unknown as Record<string, string>;
+  return `<details class="panel"><summary class="panel-head" style="cursor:pointer"><h2>${escHtml(text.addPerson)}</h2></summary><div class="panel-body">${apiForm(
+    {
+      api: `/v1/orgs/${encodeURIComponent(org.id)}/people`,
+      submit: text.save,
+      error: text.saveFailed,
+      inner: `<div class="row">${input('full_name', text.fullName, 'text', 'required minlength="2" maxlength="120"')}${input('email', text.email, 'email', 'required maxlength="180"')}</div>
+      <div class="row">${input('title', text.title, 'text', 'maxlength="120"')}${input('department', text.department, 'text', 'maxlength="80"')}</div>
+      <div class="row">${select(
+        'employment_type',
+        text.employmentType,
+        (['full_time', 'part_time', 'contractor', 'intern'] as const).map((k): [string, string] => [
+          k,
+          words[k === 'contractor' ? 'contract' : k] ?? k,
+        ]),
+      )}${input('start_date', text.startDate, 'date')}</div>
+      ${input('user_id', text.loginUserId, 'text', 'maxlength="80"', text.loginUserIdHint)}`,
+    },
+  )}</div></details>`;
 }
 
 interface CovenantRow {
@@ -910,9 +431,6 @@ interface BalanceRow {
   name: string;
 }
 
-const field = (title: string, value: string) =>
-  value ? `<p><strong>${escHtml(title)}</strong><br />${escHtml(value)}</p>` : '';
-
 function postForm(
   api: string,
   text: ConsoleText,
@@ -926,10 +444,6 @@ function postForm(
     <p class="muted" role="status" aria-live="polite"></p>
   </form>`;
 }
-
-const textarea = (name: string, labelText: string) =>
-  `<label style="display:block;margin-bottom:0.75rem"><span class="muted">${escHtml(labelText)}</span><br />
-    <textarea name="${name}" rows="3" maxlength="3000" style="width:100%;font:inherit;padding:0.5rem;border:1px solid var(--field);border-radius:0.5rem;background:var(--surface);color:var(--fg)"></textarea></label>`;
 
 /** The person's own ledger, by ownership (same rule as `/v1/orgs/:orgId/me`). */
 async function renderMyRecord(
@@ -1116,12 +630,6 @@ async function renderMyRecord(
 }
 
 const CURRENCY_OPTIONS = ['TRY', 'EUR', 'USD', 'GBP'] as const;
-
-const money = (minor: number, currency: string, lang: Lang) =>
-  new Intl.NumberFormat(lang === 'en' ? 'en-GB' : 'tr-TR', {
-    style: 'currency',
-    currency,
-  }).format(minor / 100);
 
 /** One person: profile, onboarding, trust ledger (by the WP-13 rules) and pay (`hr:org.admin`). */
 async function renderPerson(
@@ -1477,19 +985,6 @@ async function renderPayroll(
       <tfoot><tr><th scope="row" style="text-align:left">${escHtml(ops.total)}</th><td colspan="5" style="text-align:right"><strong>${totals}</strong></td></tr></tfoot>
     </table></div><p class="muted">${escHtml(ops.payrollNote)}</p>`;
 }
-
-const selectWith = (
-  name: string,
-  labelText: string,
-  options: [string, string][],
-  selected: string,
-): string =>
-  `<label class="field"><span>${escHtml(labelText)}</span><select name="${name}">${options
-    .map(
-      ([v, l]) =>
-        `<option value="${escHtml(v)}"${v === selected ? ' selected' : ''}>${escHtml(l)}</option>`,
-    )
-    .join('')}</select></label>`;
 
 /** Pay needs a recent strong sign-in (AAL2); this offers it. */
 function stepUpCard(ops: PeopleOpsText): string {
