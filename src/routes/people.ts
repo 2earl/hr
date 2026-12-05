@@ -1,4 +1,5 @@
 import { type Context, Hono } from 'hono';
+import { defaultOffboardingTasks, validateOffboarding } from '../domain/offboarding';
 import { readPeopleCsv } from '../domain/people-import';
 import { importSummary } from '../i18n';
 import { resolveLang } from '../lang';
@@ -24,7 +25,7 @@ import {
   validatePersonInput,
   validateShuraCheckinInput,
 } from '../domain/people';
-import type { PersonStatus } from '../domain/types';
+import type { PeopleEmploymentType, PersonStatus } from '../domain/types';
 import { type AppEnv, getAuth, problem, readJson } from '../http';
 
 export const peopleRoutes = new Hono<AppEnv>();
@@ -745,5 +746,104 @@ peopleRoutes.post(
     if ('error' in access) return access.error;
     if (!canSpeakAsPerson(access.capacities)) return problem(c, 403, 'not_this_party');
     return reflectOnNaseehah(c, access.orgId, access.personId, c.req.param('reviewId'));
+  },
+);
+
+/**
+ * Leaving (WP-37): the last day and a reason category, the leaving tasks, and — after the last
+ * day (daily upkeep) — a closed record. Undone with DELETE while the person is still here.
+ */
+peopleRoutes.post(
+  '/v1/orgs/:orgId/people/:personId/offboarding',
+  requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const auth = getAuth(c);
+    const person = await c.env.DB.prepare(
+      'SELECT start_date, employment_type, status FROM people WHERE id = ? AND org_id = ?',
+    )
+      .bind(personId, orgId)
+      .first<{ start_date: string; employment_type: string; status: PersonStatus }>();
+    if (!person) return problem(c, 404, 'person_not_found');
+    if (person.status === 'terminated') return problem(c, 409, 'already_left');
+    const body = (await readJson(c)) ?? {};
+    const parsed = validateOffboarding(body, person.start_date);
+    if (!parsed.ok) return problem(c, 422, parsed.error);
+    const { end_date, reason } = parsed.data;
+
+    const now = systemClock.now();
+    const today = new Date(now * 1000).toISOString().slice(0, 10);
+    const status: PersonStatus = end_date < today ? 'terminated' : 'offboarding';
+    const tasks = defaultOffboardingTasks(person.employment_type as PeopleEmploymentType);
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        'UPDATE people SET end_date = ?, leaving_reason = ?, status = ?, updated_at = ? WHERE id = ? AND org_id = ?',
+      ).bind(end_date, reason, status, now, personId, orgId),
+      c.env.DB.prepare(
+        "DELETE FROM onboarding_tasks WHERE org_id = ? AND person_id = ? AND phase = 'offboarding' AND completed_at IS NULL",
+      ).bind(orgId, personId),
+      ...tasks.map((t) =>
+        c.env.DB.prepare(
+          `INSERT INTO onboarding_tasks (id, org_id, person_id, title, category, due_date, phase, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'offboarding', ?)`,
+        ).bind(newId('task'), orgId, personId, t.title, t.category, end_date, now),
+      ),
+      ...(status === 'terminated'
+        ? [
+            c.env.DB.prepare('DELETE FROM calendar_feeds WHERE org_id = ? AND person_id = ?').bind(
+              orgId,
+              personId,
+            ),
+          ]
+        : []),
+    ]);
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'person.leaving_started',
+      target_type: 'person',
+      target_id: personId,
+      detail: { end_date, reason, status },
+    });
+    return c.json({ id: personId, end_date, reason, status, tasks: tasks.length });
+  },
+);
+
+peopleRoutes.delete(
+  '/v1/orgs/:orgId/people/:personId/offboarding',
+  requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
+  async (c) => {
+    const orgId = c.req.param('orgId');
+    const personId = c.req.param('personId');
+    const auth = getAuth(c);
+    const person = await c.env.DB.prepare(
+      'SELECT status, end_date FROM people WHERE id = ? AND org_id = ?',
+    )
+      .bind(personId, orgId)
+      .first<{ status: PersonStatus; end_date: string | null }>();
+    if (!person) return problem(c, 404, 'person_not_found');
+    if (!person.end_date) return problem(c, 409, 'not_leaving');
+    const now = systemClock.now();
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        "UPDATE people SET end_date = NULL, leaving_reason = NULL, status = 'active', updated_at = ? WHERE id = ? AND org_id = ?",
+      ).bind(now, personId, orgId),
+      c.env.DB.prepare(
+        "DELETE FROM onboarding_tasks WHERE org_id = ? AND person_id = ? AND phase = 'offboarding' AND completed_at IS NULL",
+      ).bind(orgId, personId),
+    ]);
+    await appendAudit(c.env.DB, {
+      org_id: orgId,
+      at: now,
+      actor_type: auth.subject.type,
+      actor_id: auth.subject.id,
+      action: 'person.leaving_undone',
+      target_type: 'person',
+      target_id: personId,
+    });
+    return c.json({ id: personId, status: 'active' });
   },
 );

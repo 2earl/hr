@@ -204,7 +204,7 @@ meRoutes.post('/v1/orgs/:orgId/me/ask', async (c) => {
       "SELECT COUNT(*) AS n FROM leave_requests WHERE org_id = ? AND person_id = ? AND status = 'pending'",
     ).bind(orgId, me.id),
     c.env.DB.prepare(
-      'SELECT title, completed_at FROM onboarding_tasks WHERE org_id = ? AND person_id = ? LIMIT 30',
+      "SELECT title, completed_at FROM onboarding_tasks WHERE org_id = ? AND person_id = ? AND phase = 'onboarding' LIMIT 30",
     ).bind(orgId, me.id),
   ]);
   const orgRow = org?.results[0] as { name: string; response_sla_days: number } | undefined;
@@ -230,4 +230,19 @@ meRoutes.post('/v1/orgs/:orgId/me/ask', async (c) => {
     ),
   });
   return runAi(c, orgId, me.user_id, 'ask_hr', prompt);
+});
+
+/** The weekday email of what one owes (WP-38): on by default, the person's own choice. */
+meRoutes.post('/v1/orgs/:orgId/me/digest', async (c) => {
+  const found = await loadMe(c);
+  if (found instanceof Response) return found;
+  const { orgId, me } = found;
+  const body = (await readJson(c)) ?? {};
+  if (typeof body.enabled !== 'boolean') return problem(c, 400, 'invalid_json');
+  await c.env.DB.prepare(
+    'UPDATE people SET digest_opt_out = ?, updated_at = ? WHERE id = ? AND org_id = ?',
+  )
+    .bind(body.enabled ? 0 : 1, systemClock.now(), me.id, orgId)
+    .run();
+  return c.json({ enabled: body.enabled });
 });

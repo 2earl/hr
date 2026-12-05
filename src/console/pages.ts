@@ -1212,7 +1212,10 @@ export async function renderSettings(ctx: PageCtx, stepUpCard: string): Promise<
             inner: `<div class="row">${input('response_sla_days', ws.responseDays, 'number', `required min="1" max="30" value="${o.response_sla_days ?? 7}"`)}${input('retention_days', ws.retentionDays, 'number', `required min="30" max="3650" value="${o.retention_days ?? 365}"`)}</div>
               <label class="check"><input type="checkbox" name="blind_review_default"${o.blind_review_default ? ' checked' : ''} /> <span>${escHtml(ws.blindDefault)}</span></label>`,
           }),
-          { current: true },
+          {
+            current: true,
+            foot: `<p class="muted" style="margin:0 0 0.4rem">${escHtml(ws.exportAllLede)}</p><a href="${api}/export" download>${escHtml(ws.exportAll)}</a>`,
+          },
         )
       : stepUpCard
     : '';

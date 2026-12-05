@@ -83,6 +83,12 @@ export const FORMS_JS = `'use strict';
     if (status) status.textContent = message;
   };
 
+  // <button data-print> prints the page (certificates).
+  document.addEventListener('click', (event) => {
+    const b = event.target instanceof Element ? event.target.closest('[data-print]') : null;
+    if (b) window.print();
+  });
+
   document.addEventListener('submit', async (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
@@ -209,6 +215,7 @@ export const FORMS_JS = `'use strict';
 
 /** Layout and form styles added to the 2earl theme for product pages, careers and the console. */
 export const PAGE_CSS = `
+@media print { .no-print, footer, .toast { display: none !important; } body { background: #fff; } .certificate { border: none; box-shadow: none; } }
 .lead { font-size: 1.15rem; color: var(--muted); max-width: 40rem; }
 .hero { padding: 3rem 0 2rem; }
 .hero h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.1; margin: 0 0 1rem; }

@@ -14,7 +14,7 @@ import {
   selectWith,
   textarea,
 } from '../console/forms';
-import { type Section, pageHead, shell } from '../console/layout';
+import { type Section, pageHead, shell, status as statusChip } from '../console/layout';
 import {
   type PageCtx,
   renderAudit,
@@ -599,10 +599,17 @@ async function renderMyRecord(
 ): Promise<string> {
   const me = await db
     .prepare(
-      'SELECT id, full_name, title, department, status FROM people WHERE org_id = ? AND user_id = ? ORDER BY created_at ASC LIMIT 1',
+      'SELECT id, full_name, title, department, status, digest_opt_out FROM people WHERE org_id = ? AND user_id = ? ORDER BY created_at ASC LIMIT 1',
     )
     .bind(orgId, userId)
-    .first<{ id: string; full_name: string; title: string; department: string; status: string }>();
+    .first<{
+      id: string;
+      full_name: string;
+      title: string;
+      department: string;
+      status: string;
+      digest_opt_out: number;
+    }>();
   if (!me) {
     // A people steward without a record of their own (often the owner who set HR up) makes one.
     if (!can.has('hr:people.write')) {
@@ -792,7 +799,21 @@ async function renderMyRecord(
     <h2>${escHtml(text.leaveBalances)}</h2>${balanceHtml}
     ${leaveForm}
     ${requestRows.length ? `<h2>${escHtml(text.myRequests)}</h2>${requestHtml}` : ''}
-    ${calendarPanel(lang, text, base, feed?.created_at ?? null)}`;
+    ${calendarPanel(lang, text, base, feed?.created_at ?? null)}
+    ${digestPanel(lang, text, base, me.digest_opt_out !== 1)}`;
+}
+
+/** The weekday email of what one owes: the person's own switch (WP-38). */
+function digestPanel(lang: Lang, text: ConsoleText, base: string, enabled: boolean): string {
+  const d = workspaceText(lang).digest;
+  return `<section class="panel"><div class="panel-head"><h2>${escHtml(d.heading)}</h2>${statusChip(enabled ? d.on : d.off, enabled ? 'good' : undefined)}</div><div class="panel-body">
+    <p class="muted">${escHtml(d.lede)}</p>${apiForm({
+      api: `${base}/digest`,
+      submit: enabled ? d.turnOff : d.turnOn,
+      error: text.saveFailed,
+      extra: { enabled: !enabled },
+      quiet: enabled,
+    })}</div></section>`;
 }
 
 /** The private calendar link: made, replaced or turned off by the person only (WP-29). */
@@ -845,7 +866,8 @@ async function renderPerson(
   const person = await db
     .prepare(
       `SELECT p.id, p.full_name, p.email, p.title, p.department, p.employment_type, p.status,
-              p.start_date, p.user_id, p.manager_id, m.full_name AS manager_name, m.user_id AS manager_user_id
+              p.start_date, p.end_date, p.leaving_reason, p.user_id, p.manager_id,
+              m.full_name AS manager_name, m.user_id AS manager_user_id
        FROM people p LEFT JOIN people m ON m.id = p.manager_id AND m.org_id = p.org_id
        WHERE p.id = ? AND p.org_id = ?`,
     )
@@ -859,6 +881,8 @@ async function renderPerson(
       employment_type: string;
       status: string;
       start_date: string;
+      end_date: string | null;
+      leaving_reason: string | null;
       user_id: string | null;
       manager_id: string | null;
       manager_name: string | null;
@@ -877,7 +901,7 @@ async function renderPerson(
   const [tasks, others, covenants, checkins, reviews, terms] = await db.batch([
     db
       .prepare(
-        'SELECT id, title, category, completed_at FROM onboarding_tasks WHERE org_id = ? AND person_id = ? ORDER BY created_at ASC',
+        'SELECT id, title, category, completed_at, phase FROM onboarding_tasks WHERE org_id = ? AND person_id = ? ORDER BY created_at ASC',
       )
       .bind(org.id, person.id),
     db
@@ -940,31 +964,77 @@ async function renderPerson(
     }
   </section>`;
 
-  // Onboarding.
+  // Onboarding and leaving tasks.
   const taskRows = (tasks?.results ?? []) as {
     id: string;
     title: string;
     completed_at: number | null;
+    phase: string;
   }[];
-  const onboarding = taskRows.length
-    ? `<section class="card"><h3>${escHtml(ops.onboarding)}</h3>${taskRows
-        .map(
-          (t) =>
-            `<div class="inline-forms"><span>${t.completed_at ? '✓' : '○'} ${escHtml(t.title)}</span>${
-              t.completed_at
-                ? `<span class="muted">${escHtml(ops.done)} · ${dateText(lang, t.completed_at)}</span>`
-                : steward
-                  ? apiForm({
-                      api: `${api}/onboarding/${encodeURIComponent(t.id)}/complete`,
-                      submit: ops.complete,
-                      error: text.saveFailed,
-                      quiet: true,
-                    })
-                  : ''
-            }</div>`,
-        )
-        .join('')}</section>`
-    : '';
+  const taskList = (heading: string, list: typeof taskRows) =>
+    list.length
+      ? `<section class="card"><h3>${escHtml(heading)}</h3>${list
+          .map(
+            (t) =>
+              `<div class="inline-forms"><span>${t.completed_at ? '✓' : '○'} ${escHtml(t.title)}</span>${
+                t.completed_at
+                  ? `<span class="muted">${escHtml(ops.done)} · ${dateText(lang, t.completed_at)}</span>`
+                  : steward
+                    ? apiForm({
+                        api: `${api}/onboarding/${encodeURIComponent(t.id)}/complete`,
+                        submit: ops.complete,
+                        error: text.saveFailed,
+                        quiet: true,
+                      })
+                    : ''
+              }</div>`,
+          )
+          .join('')}</section>`
+      : '';
+  const onboarding =
+    taskList(
+      ops.offboarding,
+      taskRows.filter((t) => t.phase === 'offboarding'),
+    ) +
+    taskList(
+      ops.onboarding,
+      taskRows.filter((t) => t.phase !== 'offboarding'),
+    );
+
+  // Leaving: started by a people steward; a certificate of employment once there is a last day.
+  const reasonWord = (r: string | null) => (r ? (ops.leavingReasons[r] ?? r) : '');
+  const leaving = !steward
+    ? person.end_date
+      ? `<section class="card"><p>${escHtml(ops.leavingOn(dateText(lang, person.end_date), reasonWord(person.leaving_reason)))}</p></section>`
+      : ''
+    : person.end_date
+      ? `<section class="card"><h3>${escHtml(ops.leaving)}</h3><p>${escHtml(ops.leavingOn(dateText(lang, person.end_date), reasonWord(person.leaving_reason)))}</p>
+         <div class="inline-forms">${
+           person.employment_type !== 'contractor'
+             ? `<a class="btn-quiet" href="/app/people/${encodeURIComponent(person.id)}/certificate${lang === 'en' ? '?lang=en' : ''}">${escHtml(ops.certificate)}</a>`
+             : ''
+         }${
+           person.status !== 'terminated'
+             ? apiForm({
+                 api: `${api}/offboarding`,
+                 method: 'DELETE',
+                 submit: ops.cancelLeaving,
+                 error: text.saveFailed,
+                 quiet: true,
+               })
+             : ''
+         }</div></section>`
+      : `<details class="card"><summary>${escHtml(ops.startLeaving)}</summary>${apiForm({
+          api: `${api}/offboarding`,
+          submit: ops.startLeaving,
+          error: text.saveFailed,
+          confirm: ops.confirmLeaving,
+          inner: `<div class="row">${input('end_date', ops.lastDay, 'date', 'required')}${select(
+            'reason',
+            ops.leavingReason,
+            Object.entries(ops.leavingReasons),
+          )}</div>`,
+        })}</details>`;
 
   // Trust ledger.
   let ledger: string;
@@ -1146,7 +1216,7 @@ async function renderPerson(
     })}</details></section>`;
   }
 
-  return `${back}${profile}${onboarding}${pay}${ledger}`;
+  return `${back}${profile}${leaving}${onboarding}${pay}${ledger}`;
 }
 
 /** The month's payroll summary, with a CSV download (`hr:org.admin`). */
@@ -1201,3 +1271,51 @@ async function renderPayroll(
 function stepUpCard(ops: PeopleOpsText): string {
   return `<section class="card"><p>${escHtml(ops.stepUpBody)}</p><p><a class="btn" href="/auth/login?aal2=1&next=/app">${escHtml(ops.stepUp)}</a></p></section>`;
 }
+
+/**
+ * A certificate of employment (çalışma belgesi, İş Kanunu md. 28) for someone with a last day:
+ * a printable page for people stewards, with nothing about why they left or how they worked.
+ */
+appUiRoutes.get('/app/people/:personId/certificate', async (c) => {
+  const session = await loadSession(c);
+  if (!session?.org_id) return c.redirect('/auth/login?next=/app', 302);
+  c.header('cache-control', 'no-store');
+  const lang = await resolveLang(c, session.user_id);
+  const ops = peopleOpsText(lang);
+  const orgId = session.org_id;
+  const auth = {
+    subject: { type: 'user' as const, id: session.user_id },
+    scopes: ['hr:console'],
+    aal2At: session.aal2_at,
+    ip: c.req.header('cf-connecting-ip') ?? null,
+  };
+  try {
+    if (!(await holds(c.env, auth, orgId, 'hr:people.write'))) {
+      return c.html(notice(c, lang, consoleText(lang).forbiddenTab, session.csrf_token), 403);
+    }
+  } catch {
+    return c.html(notice(c, lang, consoleText(lang).authUnavailable, session.csrf_token), 503);
+  }
+  const p = await c.env.DB.prepare(
+    `SELECT p.full_name, p.title, p.start_date, p.end_date, o.name AS org_name
+     FROM people p JOIN orgs o ON o.id = p.org_id
+     WHERE p.id = ? AND p.org_id = ? AND p.end_date IS NOT NULL`,
+  )
+    .bind(c.req.param('personId'), orgId)
+    .first<{
+      full_name: string;
+      title: string;
+      start_date: string;
+      end_date: string;
+      org_name: string;
+    }>();
+  if (!p) return c.html(notice(c, lang, consoleText(lang).nothingYet, session.csrf_token), 404);
+  const body = `<article class="card certificate" style="max-width:40rem;margin:2rem auto;padding:2.5rem">
+    <p style="text-align:right" class="muted">${escHtml(p.org_name)}</p>
+    <h1 style="text-align:center;letter-spacing:0.08em">${escHtml(ops.certificateTitle)}</h1>
+    <p style="line-height:1.8">${escHtml(ops.certificateBody(p.full_name, p.title, dateText(lang, p.start_date), dateText(lang, p.end_date), p.org_name))}</p>
+    <p style="margin-top:4rem" class="muted">${escHtml(ops.certificatePlace)}</p>
+  </article>
+  <p class="no-print" style="text-align:center"><button class="btn" type="button" data-print>${escHtml(ops.print)}</button></p>`;
+  return c.html(renderPage(lang, ops.certificate, body, { forms: true, csrf: session.csrf_token }));
+});
