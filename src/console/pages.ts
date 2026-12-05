@@ -21,7 +21,8 @@ import {
   redactCandidateForBlindReview,
   renderCandidateTemplate,
 } from '../domain/stewardship';
-import { dueCheckins } from '../domain/trust-ledger';
+import { buildPromiseReport, type Ratio } from '../domain/promise-report';
+import { dueCheckins, milestoneDueDates } from '../domain/trust-ledger';
 import type { CandidateStage } from '../domain/types';
 import type { ConsoleText, Dictionary, Lang, PeopleOpsText, WorkspaceText } from '../i18n';
 import { apiForm, dateText, day, input, select, selectWith, textarea } from './forms';
@@ -1184,6 +1185,168 @@ export async function renderAudit(ctx: PageCtx): Promise<string> {
     )
     .join('')}</tbody></table></div>`;
   return `${pageHead(ws.nav.audit, ws.auditLede, status(chain.valid ? ws.chainOk(chain.count) : ws.chainBroken, chain.valid ? 'good' : 'late'))}${panel(ws.nav.audit, table, { flush: true, count: logs.results.length })}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Promise report (WP-28)
+
+/** The period the report looks back over, and how quickly a leave request is promised a decision. */
+export const REPORT_WINDOW_DAYS = 90;
+export const LEAVE_DECISION_DAYS = 3;
+
+/** Organization-level promise keeping: counts and medians only, never a person's name or score. */
+export async function renderReport(ctx: PageCtx): Promise<string> {
+  const { db, org, ws, now } = ctx;
+  const r = ws.report;
+  const since = now - REPORT_WINDOW_DAYS * 86_400;
+  // A 90-day check-in falls in the window only for people who started up to 180 days ago.
+  const startedSince = new Date((since - 90 * 86_400) * 1000).toISOString().slice(0, 10);
+  const [orgRow, cands, closures, starters, held, verdicts, covenants, leave] = await db.batch([
+    db.prepare('SELECT response_sla_days FROM orgs WHERE id = ?').bind(org.id),
+    db
+      .prepare(
+        `SELECT c.created_at, c.stage,
+                (SELECT MIN(m.sent_at) FROM candidate_messages m
+                  WHERE m.org_id = c.org_id AND m.candidate_id = c.id) AS first_answer
+         FROM candidates c
+         WHERE c.org_id = ? AND (c.created_at >= ? OR c.stage NOT IN ('hired', 'archived'))`,
+      )
+      .bind(org.id, since),
+    db
+      .prepare(
+        `SELECT EXISTS (SELECT 1 FROM candidate_messages m
+                         WHERE m.org_id = c.org_id AND m.candidate_id = c.id
+                           AND m.kind = 'dignified_closure') AS with_message
+         FROM candidates c WHERE c.org_id = ? AND c.stage = 'archived' AND c.updated_at >= ?`,
+      )
+      .bind(org.id, since),
+    db
+      .prepare(
+        "SELECT id, start_date FROM people WHERE org_id = ? AND status != 'terminated' AND start_date >= ?",
+      )
+      .bind(org.id, startedSince),
+    db
+      .prepare(
+        `SELECT person_id, milestone, MIN(created_at) AS at FROM shura_checkins
+         WHERE org_id = ? AND milestone != 'periodic' GROUP BY person_id, milestone`,
+      )
+      .bind(org.id),
+    db
+      .prepare(
+        `SELECT person_org_kept_promises AS org_kept_promises FROM shura_checkins
+         WHERE org_id = ? AND created_at >= ? AND person_responded_at IS NOT NULL`,
+      )
+      .bind(org.id, since),
+    db
+      .prepare(
+        'SELECT manager_acknowledged_at, person_acknowledged_at FROM amanah_covenants WHERE org_id = ?',
+      )
+      .bind(org.id),
+    db
+      .prepare(
+        `SELECT created_at, reviewed_at, status FROM leave_requests
+         WHERE org_id = ? AND status != 'cancelled' AND (created_at >= ? OR status = 'pending')`,
+      )
+      .bind(org.id, since),
+  ]);
+  const slaDays =
+    (orgRow?.results[0] as { response_sla_days?: number } | undefined)?.response_sla_days ?? 7;
+  const heldAt = new Map(
+    (held?.results as { person_id: string; milestone: string; at: number }[]).map((h) => [
+      `${h.person_id}:${h.milestone}`,
+      new Date(h.at * 1000).toISOString().slice(0, 10),
+    ]),
+  );
+  const report = buildPromiseReport({
+    now,
+    windowDays: REPORT_WINDOW_DAYS,
+    slaDays,
+    leaveDecisionDays: LEAVE_DECISION_DAYS,
+    candidates: (
+      cands?.results as { created_at: number; stage: string; first_answer: number | null }[]
+    ).map((c) => ({
+      createdAt: c.created_at,
+      firstAnswerAt: c.first_answer,
+      open: c.stage !== 'hired' && c.stage !== 'archived',
+    })),
+    closures: (closures?.results as { with_message: number }[]).map((c) => ({
+      withMessage: c.with_message === 1,
+    })),
+    checkins: (starters?.results as { id: string; start_date: string }[]).flatMap((p) =>
+      milestoneDueDates(p.start_date).map((m) => ({
+        due: m.due,
+        heldOn: heldAt.get(`${p.id}:${m.milestone}`) ?? null,
+      })),
+    ),
+    checkinVerdicts: (verdicts?.results as { org_kept_promises: number }[]).map((v) => ({
+      orgKept: v.org_kept_promises === 1,
+    })),
+    covenants: (
+      covenants?.results as {
+        manager_acknowledged_at: number | null;
+        person_acknowledged_at: number | null;
+      }[]
+    ).map((c) => ({
+      manager: c.manager_acknowledged_at !== null,
+      person: c.person_acknowledged_at !== null,
+    })),
+    leave: (
+      leave?.results as { created_at: number; reviewed_at: number | null; status: string }[]
+    ).map((l) => ({
+      createdAt: l.created_at,
+      decidedAt: l.status === 'pending' ? null : l.reviewed_at,
+    })),
+  });
+
+  const kept = (label: string, x: Ratio): Stat => ({
+    label,
+    value: x.percent === null ? '—' : `%${x.percent}`,
+    note: x.percent === null ? r.nothingToKeep : r.outOf(x.kept, x.of),
+    tone:
+      x.percent === null ? undefined : x.percent >= 90 ? 'good' : x.percent >= 70 ? 'wait' : 'late',
+  });
+  const owed = (label: string, n: number, href?: string): Stat => ({
+    label,
+    value: n,
+    tone: n > 0 ? 'late' : 'good',
+    href: n > 0 ? href : undefined,
+  });
+  const median = (label: string, d: number | null): Stat => ({
+    label,
+    value: d === null ? '—' : r.days(d),
+  });
+
+  return `${pageHead(ws.nav.report, r.lede(REPORT_WINDOW_DAYS))}
+  ${panel(
+    r.candidatesHeading,
+    stats([
+      kept(r.answeredInTime(slaDays), report.candidates.answeredInTime),
+      median(r.medianAnswer, report.candidates.medianDaysToAnswer),
+      owed(r.waitingPastSla, report.candidates.waitingPastSla, sectionHref('jobs', ctx.lang)),
+      kept(r.closures, report.closuresWithMessage),
+    ]),
+  )}
+  ${panel(
+    r.peopleHeading,
+    stats([
+      kept(r.checkinsOnTime, report.checkinsOnTime),
+      kept(r.promisesKeptSaid, report.promisesKeptSaid),
+      kept(r.covenantsMutual, report.covenantsMutual),
+    ]),
+  )}
+  ${panel(
+    r.leaveHeading,
+    stats([
+      kept(r.leaveInTime(LEAVE_DECISION_DAYS), report.leave.decidedInTime),
+      median(r.medianDecide, report.leave.medianDaysToDecide),
+      owed(
+        r.waitingTooLong(LEAVE_DECISION_DAYS),
+        report.leave.waitingTooLong,
+        sectionHref('leave', ctx.lang),
+      ),
+    ]),
+  )}
+  <p class="muted">${escHtml(r.howCounted)}</p>`;
 }
 
 // ---------------------------------------------------------------------------------------------

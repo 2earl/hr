@@ -31,6 +31,12 @@ export interface Dictionary {
   requirementsHeading: string;
   responseWithin: (days: number) => string;
   otherRoles: string;
+  rolesCount: (n: number) => string;
+  allDepartments: string;
+  backToRoles: string;
+  aboutRole: string;
+  applyHeading: string;
+  copyLink: string;
 }
 
 const TR: Dictionary = {
@@ -66,6 +72,12 @@ const TR: Dictionary = {
   responseWithin: (days) =>
     `Her başvuruya en geç ${days} gün içinde, olumlu ya da olumsuz, bir cevap veririz.`,
   otherRoles: 'Tüm açık pozisyonlar',
+  rolesCount: (n) => (n ? `${n} açık pozisyon` : 'Açık pozisyon yok'),
+  allDepartments: 'Tüm birimler',
+  backToRoles: '← Tüm açık pozisyonlar',
+  aboutRole: 'Pozisyon hakkında',
+  applyHeading: 'Başvurun',
+  copyLink: 'Bu ilanın adresi',
 };
 
 const EN: Dictionary = {
@@ -100,6 +112,12 @@ const EN: Dictionary = {
   responseWithin: (days) =>
     `We answer every application within ${days} days, whether the answer is yes or no.`,
   otherRoles: 'All open roles',
+  rolesCount: (n) => (n ? `${n} open ${n === 1 ? 'role' : 'roles'}` : 'No open roles'),
+  allDepartments: 'All departments',
+  backToRoles: '← All open roles',
+  aboutRole: 'About the role',
+  applyHeading: 'Apply',
+  copyLink: 'Link to this opening',
 };
 
 export function pickLang(acceptOrQuery?: string | null): Lang {
@@ -1074,12 +1092,54 @@ export function statusText(lang: Lang): StatusText {
   return lang === 'en' ? STATUS_EN : STATUS_TR;
 }
 
+/** The private calendar link (WP-29). */
+export interface CalendarText {
+  heading: string;
+  lede: string;
+  create: string;
+  replace: string;
+  stop: string;
+  activeSince: (date: string) => string;
+  created: string;
+  copyHint: string;
+  open: string;
+  stopped: string;
+  confirmStop: string;
+  /** Inside the calendar itself. */
+  name: (org: string) => string;
+  myLeave: (type: string) => string;
+  pending: string;
+  away: (name: string) => string;
+}
+
+/** The promise report (WP-28). */
+export interface ReportText {
+  lede: (days: number) => string;
+  candidatesHeading: string;
+  answeredInTime: (slaDays: number) => string;
+  medianAnswer: string;
+  waitingPastSla: string;
+  closures: string;
+  peopleHeading: string;
+  checkinsOnTime: string;
+  promisesKeptSaid: string;
+  covenantsMutual: string;
+  leaveHeading: string;
+  leaveInTime: (days: number) => string;
+  medianDecide: string;
+  waitingTooLong: (days: number) => string;
+  days: (n: number) => string;
+  outOf: (kept: number, of: number) => string;
+  nothingToKeep: string;
+  howCounted: string;
+}
+
 /** The console's workspace: navigation, Today, hiring board, team calendar, settings. */
 export interface WorkspaceText {
   menu: string;
   groups: { me: string; org: string; admin: string };
   nav: Record<
-    'today' | 'me' | 'jobs' | 'people' | 'leave' | 'payroll' | 'settings' | 'audit',
+    'today' | 'me' | 'jobs' | 'people' | 'leave' | 'payroll' | 'report' | 'settings' | 'audit',
     string
   >;
   signedInAs: string;
@@ -1153,6 +1213,8 @@ export interface WorkspaceText {
   openings: string;
   answerDue: string;
   auditCols: { date: string; action: string; target: string; actor: string };
+  report: ReportText;
+  calendar: CalendarText;
   roles: Record<string, string>;
   hrOn: string;
   hrOff: string;
@@ -1174,6 +1236,11 @@ export interface WorkspaceText {
   editJob: string;
   blindReview: string;
   skip: string;
+  importTitle: string;
+  importHint: string;
+  importExample: string;
+  importSubmit: string;
+  importField: string;
 }
 
 const WORKSPACE_TR: WorkspaceText = {
@@ -1186,6 +1253,7 @@ const WORKSPACE_TR: WorkspaceText = {
     people: 'Ekip',
     leave: 'İzin',
     payroll: 'Bordro',
+    report: 'Söz karnesi',
     settings: 'Ayarlar',
     audit: 'Denetim kaydı',
   },
@@ -1263,6 +1331,47 @@ const WORKSPACE_TR: WorkspaceText = {
   openings: 'İlanlar',
   answerDue: 'Cevap tarihi',
   auditCols: { date: 'Tarih', action: 'İşlem', target: 'Konu', actor: 'Yapan' },
+  report: {
+    lede: (days) =>
+      `Kurumun son ${days} günde verdiği sözleri ne kadar tuttuğu. Yalnızca kurum düzeyinde sayılır; kimse sıralanmaz, kimseye puan verilmez.`,
+    candidatesHeading: 'Adaylara',
+    answeredInTime: (sla) => `${sla} gün içinde yanıtlanan başvurular`,
+    medianAnswer: 'İlk yanıta kadar geçen süre (ortanca)',
+    waitingPastSla: 'Şu an süresi geçmiş bekleyen aday',
+    closures: 'Kapanışı yazılı bir mesajla bildirilen adaylar',
+    peopleHeading: 'Çalışanlara',
+    checkinsOnTime: '30/60/90. gün görüşmelerinin bir hafta içinde yapılanları',
+    promisesKeptSaid: 'Çalışanın kendi cevabıyla “kurum sözünü tuttu” dediği görüşmeler',
+    covenantsMutual: 'İki tarafça da onaylanan emanet sözleşmeleri',
+    leaveHeading: 'İzin isteyenlere',
+    leaveInTime: (days) => `${days} gün içinde karara bağlanan izin talepleri`,
+    medianDecide: 'Karara kadar geçen süre (ortanca)',
+    waitingTooLong: (days) => `${days} günden uzun süredir bekleyen talep`,
+    days: (n) => `${n.toLocaleString('tr-TR')} gün`,
+    outOf: (kept, of) => `${of} sözden ${kept}`,
+    nothingToKeep: 'Bu dönemde tutulacak söz yok',
+    howCounted:
+      'Nasıl sayılır: süresi dolmamış sözler henüz sayılmaz; süresi dolan ama tutulmayan söz, tutulmamış sayılır.',
+  },
+  calendar: {
+    heading: 'Takviminize ekleyin',
+    lede: 'İzinleriniz, ekibinizden kimin izinde olduğu (yalnızca isim, nedeni değil) ve resmî tatiller Google Takvim, Outlook ya da Apple Takvim’de görünsün. Bağlantı size özeldir; paylaşmayın.',
+    create: 'Takvim bağlantısı oluştur',
+    replace: 'Yeni bağlantı oluştur',
+    stop: 'Bağlantıyı kapat',
+    activeSince: (date) =>
+      `Bir bağlantınız var (${date} tarihinde oluşturuldu). Bağlantıyı yalnızca oluşturulduğu anda gösteriyoruz; kaybettiyseniz yenisini oluşturun, eskisi çalışmayı bırakır.`,
+    created:
+      'Bağlantınız hazır. Kopyalayıp takviminize “URL ile abone ol” seçeneğiyle ekleyin; bu bağlantı bir daha gösterilmeyecek.',
+    copyHint: 'Takvim bağlantısı',
+    open: 'Takvim uygulamasında aç',
+    stopped: 'Bağlantı kapatıldı.',
+    confirmStop: 'Bağlantı kapatılsın mı? Ekli takvimler güncellenmeyi bırakır.',
+    name: (org) => `${org} · İK`,
+    myLeave: (type) => `İzin: ${type}`,
+    pending: ' (onay bekliyor)',
+    away: (name) => `${name} izinde`,
+  },
   roles: { owner: 'Sahip', admin: 'Yönetici', member: 'Üye', auditor: 'Denetçi' },
   hrOn: 'İK açık',
   hrOff: 'İK henüz kurulmadı',
@@ -1303,6 +1412,13 @@ const WORKSPACE_TR: WorkspaceText = {
   editJob: 'İlanı düzenle',
   blindReview: 'Kör değerlendirme: ilk aşamalarda adayın adı ve iletişim bilgisi gizlenir',
   skip: 'İçeriğe geç',
+  importTitle: 'CSV ile toplu ekle',
+  importHint:
+    'Excel ya da Google E-Tablolar’da “CSV” olarak kaydedip içeriğini yapıştırın. İlk satır sütun adlarıdır; “ad soyad”, “e-posta” ve “başlangıç” gerekir. Var olan e-postalar atlanır.',
+  importExample:
+    'ad soyad;e-posta;unvan;birim;başlangıç;çalışma şekli;yönetici e-postası\nAyşe Kaya;ayse@ornek.com;Tasarımcı;Tasarım;01.12.2026;tam zamanlı;mehmet@ornek.com',
+  importSubmit: 'İçe aktar',
+  importField: 'CSV içeriği',
 };
 
 const WORKSPACE_EN: WorkspaceText = {
@@ -1315,6 +1431,7 @@ const WORKSPACE_EN: WorkspaceText = {
     people: 'People',
     leave: 'Time off',
     payroll: 'Payroll',
+    report: 'Promise report',
     settings: 'Settings',
     audit: 'Audit log',
   },
@@ -1392,6 +1509,47 @@ const WORKSPACE_EN: WorkspaceText = {
   openings: 'Openings',
   answerDue: 'Answer due',
   auditCols: { date: 'Date', action: 'Action', target: 'Subject', actor: 'By' },
+  report: {
+    lede: (days) =>
+      `How well the organization kept its promises over the last ${days} days. Counted for the organization only; nobody is ranked or scored.`,
+    candidatesHeading: 'To candidates',
+    answeredInTime: (sla) => `Applications answered within ${sla} days`,
+    medianAnswer: 'Time to first answer (median)',
+    waitingPastSla: 'Applicants waiting past the deadline now',
+    closures: 'Closed applicants told so in writing',
+    peopleHeading: 'To people',
+    checkinsOnTime: '30/60/90-day check-ins held within a week',
+    promisesKeptSaid: 'Check-ins where the person said “the organization kept its word”',
+    covenantsMutual: 'Covenants acknowledged by both sides',
+    leaveHeading: 'To people asking for time off',
+    leaveInTime: (days) => `Leave requests decided within ${days} days`,
+    medianDecide: 'Time to a decision (median)',
+    waitingTooLong: (days) => `Requests waiting longer than ${days} days`,
+    days: (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'day' : 'days'}`,
+    outOf: (kept, of) => `${kept} of ${of} promises`,
+    nothingToKeep: 'No promises due in this period',
+    howCounted:
+      'How it counts: promises not yet due are left out; a promise past due and not kept counts as missed.',
+  },
+  calendar: {
+    heading: 'Add to your calendar',
+    lede: 'See your time off, who on your team is away (name only, never why) and public holidays in Google Calendar, Outlook or Apple Calendar. The link is yours alone; don’t share it.',
+    create: 'Create calendar link',
+    replace: 'Create a new link',
+    stop: 'Turn the link off',
+    activeSince: (date) =>
+      `You have a link (created ${date}). We show it only when it is created; if you lost it, make a new one and the old one stops working.`,
+    created:
+      'Your link is ready. Copy it and add it to your calendar with “subscribe from URL”; it won’t be shown again.',
+    copyHint: 'Calendar link',
+    open: 'Open in your calendar app',
+    stopped: 'The link is off.',
+    confirmStop: 'Turn the link off? Calendars using it stop updating.',
+    name: (org) => `${org} · HR`,
+    myLeave: (type) => `Time off: ${type}`,
+    pending: ' (awaiting approval)',
+    away: (name) => `${name} is away`,
+  },
   roles: { owner: 'Owner', admin: 'Admin', member: 'Member', auditor: 'Auditor' },
   hrOn: 'HR on',
   hrOff: 'HR not set up yet',
@@ -1432,6 +1590,13 @@ const WORKSPACE_EN: WorkspaceText = {
   editJob: 'Edit the opening',
   blindReview: 'Blind review: names and contacts hidden in the first stages',
   skip: 'Skip to content',
+  importTitle: 'Add many from CSV',
+  importHint:
+    'Save as “CSV” from Excel or Google Sheets and paste the content. The first row names the columns; “full_name”, “email” and “start_date” are required. Existing emails are skipped.',
+  importExample:
+    'full_name,email,title,department,start_date,employment_type,manager_email\nAyşe Kaya,ayse@example.com,Designer,Design,2026-12-01,full_time,mehmet@example.com',
+  importSubmit: 'Import',
+  importField: 'CSV content',
 };
 
 export function workspaceText(lang: Lang): WorkspaceText {
@@ -1505,6 +1670,18 @@ const UI_TR: UiMessages = {
     auth_unavailable: ['2earl Login şu anda yanıt vermiyor. Birazdan tekrar deneyin.'],
     invalid_csrf: ['Oturumunuz yenilendi. Sayfayı yenileyip tekrar deneyin.'],
     unauthorized: ['Oturumunuz kapanmış. Yeniden giriş yapın.'],
+    empty_import: ['Dosyada başlık satırı ve en az bir kişi olmalı.', 'csv'],
+    too_many_rows: ['Bir seferde en fazla 500 kişi eklenebilir.', 'csv'],
+    missing_columns: [
+      'İlk satırda en az “ad soyad”, “e-posta” ve “başlangıç” sütunları olmalı.',
+      'csv',
+    ],
+    duplicate_in_file: ['Bu e-posta dosyada daha önce geçiyor.'],
+    already_exists: ['Bu e-postayla bir kişi zaten var.'],
+    manager_not_found: ['Yönetici e-postası ekipte bulunamadı; kişi yöneticisiz eklendi.'],
+    invalid_employment_type: [
+      'Çalışma şekli tanınmadı (tam zamanlı, yarı zamanlı, sözleşmeli, stajyer).',
+    ],
   },
 };
 
@@ -1564,9 +1741,46 @@ const UI_EN: UiMessages = {
     auth_unavailable: ['2earl Login isn’t answering. Try again shortly.'],
     invalid_csrf: ['Your session was renewed. Reload the page and try again.'],
     unauthorized: ['Your session has ended. Sign in again.'],
+    empty_import: ['The file needs a header row and at least one person.', 'csv'],
+    too_many_rows: ['At most 500 people can be added at once.', 'csv'],
+    missing_columns: [
+      'The first row needs at least “full_name”, “email” and “start_date” columns.',
+      'csv',
+    ],
+    duplicate_in_file: ['This email appears earlier in the file.'],
+    already_exists: ['Someone with this email already exists.'],
+    manager_not_found: ['The manager’s email isn’t in the team; the person was added without one.'],
+    invalid_employment_type: [
+      'Employment type not recognised (full_time, part_time, contractor, intern).',
+    ],
   },
 };
 
 export function uiMessages(lang: Lang): UiMessages {
   return lang === 'en' ? UI_EN : UI_TR;
+}
+
+/** What an import of people from CSV says when it is done (WP-27). */
+export function importSummary(
+  lang: Lang,
+  imported: number,
+  problems: readonly { line: number; error: string }[],
+): string {
+  const errors = uiMessages(lang).errors;
+  const why = (code: string) => errors[code]?.[0] ?? code;
+  const head =
+    lang === 'en'
+      ? `${imported} ${imported === 1 ? 'person' : 'people'} added.`
+      : `${imported} kişi eklendi.`;
+  if (!problems.length) return head;
+  const lines = problems
+    .slice(0, 8)
+    .map((p) =>
+      lang === 'en' ? `line ${p.line}: ${why(p.error)}` : `satır ${p.line}: ${why(p.error)}`,
+    )
+    .join(' · ');
+  const more = problems.length > 8 ? ` (+${problems.length - 8})` : '';
+  return lang === 'en'
+    ? `${head} Not imported — ${lines}${more}`
+    : `${head} Eklenmeyenler — ${lines}${more}`;
 }

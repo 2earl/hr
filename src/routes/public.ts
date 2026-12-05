@@ -70,6 +70,7 @@ publicRoutes.get('/v1/public/orgs/:orgKey/jobs', async (c) => {
       jobs: rows.results.map((j) => ({
         ...j,
         apply_url: `${c.env.ORIGIN}/v1/public/orgs/${org.slug}/jobs/${j.slug}/apply`,
+        html_url: `${c.env.ORIGIN}/careers/${org.slug}/${j.slug}`,
       })),
     },
     200,
@@ -180,83 +181,151 @@ publicRoutes.post('/v1/public/orgs/:orgKey/jobs/:jobId/apply', async (c) => {
   );
 });
 
-/** Publicly readable HTML careers page per org, with an application form for each opening. */
+/** The application form for one opening (Meet First note, consent). */
+function applyForm(
+  org: OrgRecord,
+  j: PublicJobRow,
+  dict: ReturnType<typeof t>,
+  statusLabel: string,
+): string {
+  return `<form data-api="/v1/public/orgs/${escHtml(org.slug)}/jobs/${escHtml(j.id)}/apply"
+      data-success="${escHtml(dict.applicationReceived)}" data-error="${escHtml(dict.applyFailed)}"
+      data-status-label="${escHtml(statusLabel)}">
+    <div class="row">
+      <label class="field"><span>${escHtml(dict.fullName)}</span>
+        <input type="text" name="full_name" required minlength="2" maxlength="120" autocomplete="name" /></label>
+      <label class="field"><span>${escHtml(dict.email)}</span>
+        <input type="email" name="email" required maxlength="180" autocomplete="email" /></label>
+    </div>
+    <div class="row">
+      <label class="field"><span>${escHtml(dict.phoneOptional)}</span>
+        <input type="tel" name="phone" maxlength="40" autocomplete="tel" /></label>
+      <label class="field"><span>${escHtml(dict.linkedinOptional)}</span>
+        <input type="url" name="linkedin_url" maxlength="300" /></label>
+      <label class="field"><span>${escHtml(dict.portfolioOptional)}</span>
+        <input type="url" name="portfolio_url" maxlength="300" /></label>
+    </div>
+    <label class="field"><span>${escHtml(dict.meetFirstHeading)} — ${escHtml(j.values_prompt || dict.meetFirstHint)}</span>
+      <textarea name="meet_first_note" maxlength="4000" rows="5"></textarea></label>
+    <label class="check"><input type="checkbox" name="consent" required /> <span>${escHtml(dict.consentLabel)}</span></label>
+    <button class="btn" type="submit">${escHtml(dict.submitApplication)}</button>
+    <p role="status" aria-live="polite"></p>
+  </form>`;
+}
+
+const SCHEMA_EMPLOYMENT: Record<string, string> = {
+  full_time: 'FULL_TIME',
+  part_time: 'PART_TIME',
+  contract: 'CONTRACTOR',
+  intern: 'INTERN',
+};
+
+/**
+ * schema.org JobPosting for one opening, so search engines (Google for Jobs) list it with its
+ * real fields. Built from the published opening only; nothing internal.
+ */
+function jobPostingJsonLd(org: OrgRecord, j: PublicJobRow, url: string): string {
+  const data: Record<string, unknown> = {
+    '@context': 'https://schema.org/',
+    '@type': 'JobPosting',
+    title: j.title,
+    description: [j.description, j.requirements].filter(Boolean).join('\n\n'),
+    datePosted: new Date((j.published_at ?? systemClock.now()) * 1000).toISOString().slice(0, 10),
+    employmentType: SCHEMA_EMPLOYMENT[j.employment_type] ?? 'OTHER',
+    hiringOrganization: { '@type': 'Organization', name: org.name },
+    directApply: true,
+    url,
+  };
+  if (j.remote_policy === 'remote') {
+    data.jobLocationType = 'TELECOMMUTE';
+    data.applicantLocationRequirements = { '@type': 'Country', name: j.location };
+  } else {
+    data.jobLocation = {
+      '@type': 'Place',
+      address: { '@type': 'PostalAddress', addressLocality: j.location },
+    };
+  }
+  // A JSON block, never run; `<` escaped so the text can't close the element.
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
+}
+
+const ogTags = (title: string, description: string, url: string) =>
+  [
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:title" content="${escHtml(title)}" />`,
+    `<meta property="og:description" content="${escHtml(description.slice(0, 200))}" />`,
+    `<meta property="og:url" content="${escHtml(url)}" />`,
+  ].join('\n  ');
+
+const badges = (j: PublicJobRow, words: Record<string, string>) =>
+  `<span class="badge">${escHtml(j.department)}</span>
+   <span class="badge">${escHtml(j.location)}</span>
+   <span class="badge">${escHtml(words[j.remote_policy] ?? j.remote_policy)}</span>
+   <span class="badge">${escHtml(words[j.employment_type] ?? j.employment_type)}</span>`;
+
+/** An organization's careers page: its openings, by department, each with a page of its own. */
 publicRoutes.get('/careers/:orgKey', async (c) => {
   const lang = await resolveLang(c, null);
   const dict = t(lang);
   const org = await resolveOrg(c.env.DB, c.req.param('orgKey'));
-  if (!org) return c.html(renderPage(lang, '404', '<h1>404</h1>'), 404);
+  if (!org)
+    return c.html(renderPage(lang, '404', `<h1>404</h1><p>${escHtml(dict.noOpenRoles)}</p>`), 404);
 
   const rows = await c.env.DB.prepare(
-    `SELECT id, slug, title, department, location, employment_type, remote_policy, description,
-            requirements, values_prompt
+    `SELECT id, org_id, slug, title, department, location, employment_type, remote_policy, description,
+            requirements, values_prompt, published_at
      FROM jobs
      WHERE org_id = ? AND status = 'published'
-     ORDER BY published_at DESC, created_at DESC`,
+     ORDER BY department ASC, published_at DESC, created_at DESC`,
   )
     .bind(org.id)
     .all<PublicJobRow>();
 
   const words = dict as unknown as Record<string, string>;
-  const applyForm = (j: PublicJobRow) => `<details>
-      <summary>${escHtml(dict.applyNow)}</summary>
-      <form data-api="/v1/public/orgs/${escHtml(org.slug)}/jobs/${escHtml(j.id)}/apply"
-            data-success="${escHtml(dict.applicationReceived)}" data-error="${escHtml(dict.applyFailed)}"
-            data-status-label="${escHtml(statusText(lang).linkLabel)}">
-        <div class="row">
-          <label class="field"><span>${escHtml(dict.fullName)}</span>
-            <input type="text" name="full_name" required minlength="2" maxlength="120" autocomplete="name" /></label>
-          <label class="field"><span>${escHtml(dict.email)}</span>
-            <input type="email" name="email" required maxlength="180" autocomplete="email" /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>${escHtml(dict.phoneOptional)}</span>
-            <input type="tel" name="phone" maxlength="40" autocomplete="tel" /></label>
-          <label class="field"><span>${escHtml(dict.linkedinOptional)}</span>
-            <input type="url" name="linkedin_url" maxlength="300" /></label>
-          <label class="field"><span>${escHtml(dict.portfolioOptional)}</span>
-            <input type="url" name="portfolio_url" maxlength="300" /></label>
-        </div>
-        <label class="field"><span>${escHtml(dict.meetFirstHeading)} — ${escHtml(j.values_prompt || dict.meetFirstHint)}</span>
-          <textarea name="meet_first_note" maxlength="4000" rows="5"></textarea></label>
-        <label class="check"><input type="checkbox" name="consent" required /> <span>${escHtml(dict.consentLabel)}</span></label>
-        <button class="btn" type="submit">${escHtml(dict.submitApplication)}</button>
-        <p role="status" aria-live="polite"></p>
-      </form>
-    </details>`;
+  const departments = [...new Set(rows.results.map((j) => j.department))];
+  const chosen = c.req.query('department');
+  const list = chosen ? rows.results.filter((j) => j.department === chosen) : rows.results;
+  const base = `/careers/${encodeURIComponent(org.slug)}`;
+  const filters =
+    departments.length > 1
+      ? `<nav class="actions" aria-label="${escHtml(dict.allDepartments)}" style="margin:0 0 1.5rem">
+          <a class="${chosen ? 'btn-quiet' : 'btn'}" href="${base}"${chosen ? '' : ' aria-current="page"'}>${escHtml(dict.allDepartments)}</a>
+          ${departments.map((d) => `<a class="${d === chosen ? 'btn' : 'btn-quiet'}" href="${base}?department=${encodeURIComponent(d)}"${d === chosen ? ' aria-current="page"' : ''}>${escHtml(d)}</a>`).join('')}
+        </nav>`
+      : '';
+  const jobsHtml = list.length
+    ? `<div class="grid">${list
+        .map(
+          (j) => `<article class="card" id="${escHtml(j.slug)}">
+            <h2 style="margin-top:0;font-size:1.2rem"><a href="${base}/${encodeURIComponent(j.slug)}">${escHtml(j.title)}</a></h2>
+            <p class="muted">${badges(j, words)}</p>
+            <p class="muted">${escHtml(j.description.slice(0, 180))}${j.description.length > 180 ? '…' : ''}</p>
+            <p><a class="btn-quiet" href="${base}/${encodeURIComponent(j.slug)}">${escHtml(dict.applyNow)}</a></p>
+          </article>`,
+        )
+        .join('')}</div>`
+    : `<p class="muted">${escHtml(dict.noOpenRoles)}</p>`;
 
-  const jobsHtml =
-    rows.results.length === 0
-      ? `<p class="muted">${escHtml(dict.noOpenRoles)}</p>`
-      : rows.results
-          .map(
-            (j) => `<article class="card" id="${escHtml(j.slug)}">
-              <h2>${escHtml(j.title)}</h2>
-              <p class="muted">
-                <span class="badge">${escHtml(j.department)}</span>
-                <span class="badge">${escHtml(j.location)}</span>
-                <span class="badge">${escHtml(words[j.remote_policy] ?? j.remote_policy)}</span>
-                <span class="badge">${escHtml(words[j.employment_type] ?? j.employment_type)}</span>
-              </p>
-              <p style="white-space:pre-line">${escHtml(j.description)}</p>
-              ${j.requirements ? `<h3>${escHtml(dict.requirementsHeading)}</h3><p style="white-space:pre-line">${escHtml(j.requirements)}</p>` : ''}
-              ${applyForm(j)}
-            </article>`,
-          )
-          .join('\n');
-
-  const html = renderPage(
-    lang,
-    `${org.name} — ${dict.careersTitle}`,
-    `<header style="margin-bottom:2rem">
-      <h1>${escHtml(org.name)} — ${escHtml(dict.careersTitle)}</h1>
-      <p class="muted">${escHtml(dict.careersSubtitle)}</p>
-      <p class="notice">${escHtml(dict.responseWithin(org.response_sla_days))}</p>
-    </header>
-    ${jobsHtml}`,
-    { forms: true, description: `${org.name} — ${dict.careersTitle}` },
+  const url = `${c.env.ORIGIN}${base}`;
+  return c.html(
+    renderPage(
+      lang,
+      `${org.name} — ${dict.careersTitle}`,
+      `<header class="hero" style="padding-top:1.5rem">
+        <p class="muted">${escHtml(dict.rolesCount(rows.results.length))}</p>
+        <h1>${escHtml(org.name)} — ${escHtml(dict.careersTitle)}</h1>
+        <p class="lead">${escHtml(dict.careersSubtitle)}</p>
+        <p class="notice">${escHtml(dict.responseWithin(org.response_sla_days))}</p>
+      </header>
+      ${filters}
+      ${jobsHtml}`,
+      {
+        description: `${org.name} — ${dict.careersTitle}`,
+        canonical: url,
+        head: ogTags(`${org.name} — ${dict.careersTitle}`, dict.careersSubtitle, url),
+      },
+    ),
   );
-  return c.html(html);
 });
 
 interface StatusRow {
@@ -373,4 +442,56 @@ publicRoutes.post('/careers/status/:secret/erase', async (c) => {
     target_id: row.id,
   });
   return c.json({ ok: true });
+});
+
+/** One opening on its own page: everything about it, the application form, and JobPosting data. */
+publicRoutes.get('/careers/:orgKey/:jobKey', async (c) => {
+  const lang = await resolveLang(c, null);
+  const dict = t(lang);
+  const org = await resolveOrg(c.env.DB, c.req.param('orgKey'));
+  const jobKey = c.req.param('jobKey');
+  const job = org
+    ? await c.env.DB.prepare(
+        `SELECT id, org_id, slug, title, department, location, employment_type, remote_policy,
+                description, requirements, values_prompt, published_at
+         FROM jobs WHERE org_id = ? AND (slug = ? OR id = ?) AND status = 'published' LIMIT 1`,
+      )
+        .bind(org.id, jobKey, jobKey)
+        .first<PublicJobRow>()
+    : null;
+  if (!org || !job) {
+    return c.html(
+      renderPage(
+        lang,
+        '404',
+        `<h1>404</h1><p>${escHtml(dict.noOpenRoles)}</p>${org ? `<p><a href="/careers/${escHtml(org.slug)}">${escHtml(dict.backToRoles)}</a></p>` : ''}`,
+      ),
+      404,
+    );
+  }
+  const words = dict as unknown as Record<string, string>;
+  const url = `${c.env.ORIGIN}/careers/${encodeURIComponent(org.slug)}/${encodeURIComponent(job.slug)}`;
+  const body = `<p><a href="/careers/${escHtml(org.slug)}">${escHtml(dict.backToRoles)}</a></p>
+    <header style="margin:1rem 0 1.5rem">
+      <p class="muted">${escHtml(org.name)}</p>
+      <h1 style="margin:0.2rem 0 0.6rem">${escHtml(job.title)}</h1>
+      <p class="muted">${badges(job, words)}</p>
+    </header>
+    <section class="card"><h2 style="margin-top:0;font-size:1.1rem">${escHtml(dict.aboutRole)}</h2>
+      <p style="white-space:pre-line">${escHtml(job.description)}</p>
+      ${job.requirements ? `<h3>${escHtml(dict.requirementsHeading)}</h3><p style="white-space:pre-line">${escHtml(job.requirements)}</p>` : ''}
+    </section>
+    <section class="card" id="apply"><h2 style="margin-top:0;font-size:1.1rem">${escHtml(dict.applyHeading)}</h2>
+      <p class="notice">${escHtml(dict.responseWithin(org.response_sla_days))}</p>
+      ${applyForm(org, job, dict, statusText(lang).linkLabel)}
+    </section>
+    <p class="muted">${escHtml(dict.copyLink)}: <a href="${escHtml(url)}">${escHtml(url)}</a></p>`;
+  return c.html(
+    renderPage(lang, `${job.title} — ${org.name}`, body, {
+      forms: true,
+      description: `${job.title} — ${org.name}: ${job.description.slice(0, 140)}`,
+      canonical: url,
+      head: `${ogTags(`${job.title} — ${org.name}`, job.description, url)}\n  ${jobPostingJsonLd(org, job, url)}`,
+    }),
+  );
 });

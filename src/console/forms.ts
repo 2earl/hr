@@ -19,6 +19,12 @@ export interface FormSpec {
   confirm?: string;
   /** Page to open after success instead of reloading. */
   redirect?: string;
+  /** Shown in place of the form after success (no reload). */
+  success?: string;
+  /** With `success`: label of a read-only field showing a one-time link from the response. */
+  reveal?: string;
+  /** With `reveal`: text of a webcal:// link to the same address. */
+  revealOpen?: string;
 }
 
 /** A `<form data-api>` handled by `/assets/forms.js`. */
@@ -32,6 +38,9 @@ export function apiForm(f: FormSpec): string {
     f.number ? `data-number="${f.number}"` : '',
     f.confirm ? `data-confirm="${escHtml(f.confirm)}"` : '',
     f.redirect ? `data-redirect="${escHtml(f.redirect)}"` : '',
+    f.success ? `data-success="${escHtml(f.success)}"` : '',
+    f.reveal ? `data-reveal="${escHtml(f.reveal)}"` : '',
+    f.revealOpen ? `data-reveal-open="${escHtml(f.revealOpen)}"` : '',
   ]
     .filter(Boolean)
     .join(' ');
