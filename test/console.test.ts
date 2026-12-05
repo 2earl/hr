@@ -88,7 +88,7 @@ describe('/app console', () => {
     expect(html).toContain('Okudum, kabul ediyorum');
     expect(html).toContain('Kurum size verdiği sözleri tuttu mu?');
     expect(html).toContain('<meta name="csrf-token" content="csrf_ok" />');
-    expect(html).toContain('<script src="/app/console.js" defer></script>');
+    expect(html).toContain('<script src="/assets/forms.js" defer></script>');
     expect(html).not.toContain('Denetim kaydı');
     expect(html).not.toContain('href="/app?tab=people"');
 
@@ -154,7 +154,7 @@ describe('/app console', () => {
   });
 
   it('serves the console script from its own origin', async () => {
-    const res = await exports.default.fetch('https://hr.2earl.com/app/console.js');
+    const res = await exports.default.fetch('https://hr.2earl.com/assets/forms.js');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/javascript');
     expect(await res.text()).toContain('x-csrf-token');

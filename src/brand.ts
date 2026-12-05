@@ -1,4 +1,5 @@
 import { type Lang, t } from './i18n';
+import { PAGE_CSS } from './web/assets';
 
 /**
  * Shared 2earl Design System tokens:
@@ -124,21 +125,46 @@ export function escHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function renderPage(lang: Lang, title: string, bodyHtml: string): string {
+export interface PageOptions {
+  /** Load `/assets/forms.js` for `<form data-api>` forms. */
+  forms?: boolean;
+  /** The console session's CSRF token, sent by `forms.js` as `x-csrf-token`. */
+  csrf?: string;
+  /** The page's description for search engines and link previews. */
+  description?: string;
+}
+
+export function renderPage(
+  lang: Lang,
+  title: string,
+  bodyHtml: string,
+  options: PageOptions = {},
+): string {
   const dict = t(lang);
+  const head = [
+    options.description
+      ? `<meta name="description" content="${escHtml(options.description)}" />`
+      : '',
+    options.csrf ? `<meta name="csrf-token" content="${escHtml(options.csrf)}" />` : '',
+  ]
+    .filter(Boolean)
+    .join('\n  ');
+  const script =
+    options.forms || options.csrf ? '\n  <script src="/assets/forms.js" defer></script>' : '';
   return `<!doctype html>
 <html lang="${lang}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escHtml(title)} — ${escHtml(dict.brandName)}</title>
-  <style>${BRAND_CSS}</style>
+  ${head}
+  <style>${BRAND_CSS}${PAGE_CSS}</style>
 </head>
 <body>
   <main class="wrap">
     ${bodyHtml}
     <footer class="muted">${escHtml(dict.euHostedNotice)}</footer>
-  </main>
+  </main>${script}
 </body>
 </html>`;
 }

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
-import { requirePermission } from '../authz';
+import { holds, requirePermission } from '../authz';
 import { newId } from '../crypto';
 import {
   countWorkingLeaveDays,
@@ -151,6 +151,22 @@ leaveRoutes.post(
     if (!parsed.ok) return problem(c, 422, parsed.error);
 
     const d = parsed.data;
+    // `hr:leave.write` lets a person ask for their own leave. Filing it for someone else is a
+    // steward's act (`hr:leave.approve`).
+    const target = await c.env.DB.prepare('SELECT user_id FROM people WHERE id = ? AND org_id = ?')
+      .bind(d.person_id, orgId)
+      .first<{ user_id: string | null }>();
+    if (!target) return problem(c, 404, 'person_not_found');
+    const forSelf = auth.subject.type === 'user' && target.user_id === auth.subject.id;
+    if (!forSelf) {
+      try {
+        if (!(await holds(c.env, auth, orgId, 'hr:leave.approve'))) {
+          return problem(c, 403, 'not_your_leave');
+        }
+      } catch {
+        return problem(c, 503, 'auth_unavailable');
+      }
+    }
     const isCompassionate = body.compassionate === true ? 1 : 0;
     const now = systemClock.now();
     const id = newId('lr');
@@ -225,6 +241,13 @@ leaveRoutes.post(
       }>();
     if (!reqRow) return problem(c, 404, 'leave_request_not_found');
     if (reqRow.status !== 'pending') return problem(c, 409, 'leave_request_already_decided');
+    // No one decides their own leave.
+    const own = await c.env.DB.prepare('SELECT user_id FROM people WHERE id = ? AND org_id = ?')
+      .bind(reqRow.person_id, orgId)
+      .first<{ user_id: string | null }>();
+    if (auth.subject.type === 'user' && own?.user_id === auth.subject.id) {
+      return problem(c, 403, 'own_leave');
+    }
 
     const now = systemClock.now();
     const decision = body.decision;
@@ -322,6 +345,23 @@ leaveRoutes.post(
     const requestId = c.req.param('requestId');
     const auth = getAuth(c);
     const now = systemClock.now();
+
+    const owner = await c.env.DB.prepare(
+      `SELECT p.user_id FROM leave_requests lr JOIN people p ON p.id = lr.person_id AND p.org_id = lr.org_id
+       WHERE lr.id = ? AND lr.org_id = ?`,
+    )
+      .bind(requestId, orgId)
+      .first<{ user_id: string | null }>();
+    if (!owner) return problem(c, 404, 'leave_request_not_found');
+    if (!(auth.subject.type === 'user' && owner.user_id === auth.subject.id)) {
+      try {
+        if (!(await holds(c.env, auth, orgId, 'hr:leave.approve'))) {
+          return problem(c, 403, 'not_your_leave');
+        }
+      } catch {
+        return problem(c, 503, 'auth_unavailable');
+      }
+    }
 
     const res = await c.env.DB.prepare(
       "UPDATE leave_requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'pending'",

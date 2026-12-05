@@ -77,3 +77,12 @@ A review on 2026-12-05 found that the Phase 2–3 features worked but were reach
   - `/app` asked login nothing: any signed-in member saw every tab, the audit log included. Each tab now needs its permission (`hr:jobs.read`, `hr:people.read`, `hr:leave.read`, `hr:audit.read`), membership is checked, and login being unreachable shows nothing (503).
   - All console text goes through `src/i18n.ts` (Turkish default, English with `?lang=en`); status codes are shown as words.
   - "Kaydım / My record": the person's covenants, check-ins, Naseehah reviews and leave entitlements, with forms to accept, answer and reflect (posted to `/v1/orgs/:orgId/me/*` by `/app/console.js` with the session's CSRF token), and a download of all their data.
+
+## Phase 5: A Usable Product (2026-12-05)
+
+hr.2earl.com was a sign-in card; the careers page had no form; the console could only list.
+
+- **WP-16: Public Home Page** (`done`) — Turkish-first product page at `/` (English with `?lang=en`): promises (no surveillance, people decide, no ghosting, data portability), features, how to start, contact. Signed-in visitors go to the console.
+- **WP-17: Careers Application Form** (`done`) — each published opening on `/careers/:slug` has an application form (Meet First note, consent) posting to the public apply API; the organization's response deadline is stated; applications limited to 5 an hour per address and organization (`rate_limits`, hashed keys).
+- **WP-18: Organization Setup & Console Management** (`done`) — setting HR up from the console (login still decides who may); Turkish holiday calendar seeded at setup; jobs: create, publish, close, reopen; candidates per opening with overdue first, blind review, stage moves and courteous TR/EN replies; people: add; leave: leave types, approve/reject, holiday seeding; sign-out and language switch. Shared `/assets/forms.js` (no inline script).
+- **WP-19: Leave Integrity** (`done`) — `hr:leave.write` files and withdraws only one's own leave (others need `hr:leave.approve`); no one decides their own leave; the person requests and withdraws leave from "My record".

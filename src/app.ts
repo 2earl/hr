@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 import { oidcAuth } from './auth/oidc';
-import { escHtml, renderPage } from './brand';
 import { type AppEnv, securityHeaders } from './http';
-import { pickLang, t } from './i18n';
+import { FORMS_JS } from './web/assets';
 import { appUiRoutes } from './routes/app-ui';
+import { homeRoutes } from './routes/home';
 import { jobRoutes } from './routes/jobs';
 import { leaveRoutes } from './routes/leave';
 import { meRoutes } from './routes/me';
@@ -15,26 +15,16 @@ export const app = new Hono<AppEnv>();
 
 app.use('*', securityHeaders);
 
+app.get('/assets/forms.js', (c) =>
+  c.body(FORMS_JS, 200, {
+    'content-type': 'text/javascript; charset=utf-8',
+    'cache-control': 'public, max-age=300',
+  }),
+);
+
 app.get('/healthz', (c) => c.json({ ok: true, service: 'hr', region: 'eu' }));
 
-app.get('/', (c) => {
-  const lang = pickLang(c.req.query('lang') ?? c.req.header('accept-language'));
-  const dict = t(lang);
-  return c.html(
-    renderPage(
-      lang,
-      dict.brandName,
-      `<section class="card" style="margin-top:2rem">
-        <h1>${escHtml(dict.brandName)}</h1>
-        <p class="muted">${escHtml(dict.tagline)}</p>
-        <p style="margin-top:1.5rem">
-          <a class="btn" href="/auth/login">${escHtml(dict.signIn)}</a>
-        </p>
-      </section>`,
-    ),
-  );
-});
-
+app.route('/', homeRoutes);
 app.route('/auth', oidcAuth);
 app.route('/', appUiRoutes);
 app.route('/', publicRoutes);
