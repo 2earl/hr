@@ -41,10 +41,11 @@ import {
   type Lang,
   type PeopleOpsText,
   peopleOpsText,
-  pickLang,
   t,
 } from '../i18n';
 import { loadPayrollSummary } from './org';
+import { loginSignOutUrl, resolveLang } from '../lang';
+import { clientId } from '../auth/oidc';
 
 /**
  * The signed-in console (WP-15). Every tab is shown only when login allows it (fail closed: if
@@ -137,7 +138,7 @@ async function consoleSession(
 appUiRoutes.get('/app/org', async (c) => {
   const session = await consoleSession(c, getCookie(c, 'hr_session', 'host'));
   if (!session) return c.redirect('/auth/login?next=/app', 302);
-  const lang = pickLang(c.req.query('lang') ?? c.req.header('accept-language'));
+  const lang = await resolveLang(c, session.user_id);
   const dict = t(lang);
   const text = consoleText(lang);
   c.header('cache-control', 'no-store');
@@ -162,7 +163,7 @@ appUiRoutes.post('/app/org', async (c) => {
   if (typeof org !== 'string' || !/^org_[A-Za-z0-9_-]{1,60}$/.test(org)) {
     return c.text('bad request', 400);
   }
-  const lang = pickLang(c.req.header('accept-language'));
+  const lang = await resolveLang(c, session.user_id);
   const text = consoleText(lang);
   let member: boolean;
   try {
@@ -190,7 +191,7 @@ appUiRoutes.get('/app', async (c) => {
   if (!session) return c.redirect('/auth/login?next=/app', 302);
 
   const queryLang = c.req.query('lang');
-  const lang = pickLang(queryLang ?? c.req.header('accept-language'));
+  const lang = await resolveLang(c, session.user_id);
   const dict = t(lang);
   const text = consoleText(lang);
   const ops = peopleOpsText(lang);
@@ -307,7 +308,7 @@ appUiRoutes.get('/app', async (c) => {
       `<nav class="topbar">
         <a class="brandmark" href="/">${escHtml(dict.brandName)}</a>
         <span><a href="/app?tab=${tab}&lang=${lang === 'en' ? 'tr' : 'en'}">${lang === 'en' ? 'Türkçe' : 'English'}</a> ·
-        <form data-api="/auth/logout" data-redirect="/" data-error="${escHtml(text.saveFailed)}" style="display:inline"><button class="linklike" type="submit">${escHtml(dict.signOut)}</button><span role="status"></span></form></span>
+        <form data-api="/auth/logout" data-redirect="${escHtml(loginSignOutUrl(c.env.LOGIN_ORIGIN, clientId(c.env.ORIGIN), `${c.env.ORIGIN}/`))}" data-error="${escHtml(text.saveFailed)}" style="display:inline"><button class="linklike" type="submit">${escHtml(dict.signOut)}</button><span role="status"></span></form></span>
       </nav>
       <header style="margin:1.5rem 0">
         <h1>${escHtml(org.name)}</h1>
