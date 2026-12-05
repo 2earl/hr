@@ -1,5 +1,6 @@
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { consoleCookie } from './helpers';
 
 /** WP-16–19: home page, careers application form, organization setup, console actions, leave rules. */
 const login = env.AUTHZ as unknown as {
@@ -21,14 +22,7 @@ const send = (token: string, path: string, body: unknown, ip = '203.0.113.7') =>
   });
 
 async function session(userId: string, orgId = ORG): Promise<string> {
-  const id = `ses_${userId}_${orgId}`;
-  await env.DB.prepare(
-    `INSERT OR REPLACE INTO console_sessions (id, user_id, area, org_id, aal2_at, csrf_token, created_at, last_seen_at, expires_at)
-     VALUES (?, ?, 'tenant', ?, NULL, 'csrf_ok', 0, 0, 4102444800)`,
-  )
-    .bind(id, userId, orgId)
-    .run();
-  return `__Host-hr_session=${id}`;
+  return consoleCookie(userId, orgId);
 }
 
 beforeEach(async () => {

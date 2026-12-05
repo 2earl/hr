@@ -49,10 +49,22 @@ export const FORMS_JS = `'use strict';
         if (form.dataset.redirect) {
           location.assign(form.dataset.redirect);
         } else if (form.dataset.success) {
-          const done = document.createElement('p');
+          const done = document.createElement('div');
           done.className = 'notice';
           done.setAttribute('role', 'status');
-          done.textContent = form.dataset.success;
+          done.setAttribute('tabindex', '-1');
+          const text = document.createElement('p');
+          text.textContent = form.dataset.success;
+          done.appendChild(text);
+          let data = null;
+          try { data = await res.json(); } catch (_) {}
+          if (data && typeof data.status_url === 'string' && form.dataset.statusLabel &&
+              data.status_url.startsWith(location.origin + '/careers/status/')) {
+            const link = document.createElement('a');
+            link.href = data.status_url;
+            link.textContent = form.dataset.statusLabel;
+            done.appendChild(link);
+          }
           form.replaceWith(done);
           done.focus();
         } else {

@@ -740,6 +740,8 @@ export interface PeopleOpsText {
   acknowledgeForOrg: string;
   personAnswer: string;
   personAccepted: string;
+  stepUp: string;
+  stepUpBody: string;
   newCompensation: string;
   orgCommitments: string;
   confirmClosure: string;
@@ -812,6 +814,9 @@ const PEOPLE_OPS_TR: PeopleOpsText = {
   acknowledgeForOrg: 'Kurum adına kabul et',
   personAnswer: 'Kişinin cevabı',
   personAccepted: 'Kişi kabul etti',
+  stepUp: 'İki adımlı doğrulamayla giriş yap',
+  stepUpBody:
+    'Ücret bilgileri, son 12 saatte iki adımlı doğrulamayla (geçiş anahtarı ya da doğrulama kodu) giriş yapanlara gösterilir.',
   newCompensation: 'Yeni ücret tanımla',
   orgCommitments: 'Kurumun sözleri',
   confirmClosure: 'Adaya nazik bir ret mesajı gidecek ve başvurusu arşivlenecek. Devam edilsin mi?',
@@ -911,6 +916,9 @@ const PEOPLE_OPS_EN: PeopleOpsText = {
   acknowledgeForOrg: 'Accept for the organization',
   personAnswer: 'Their answer',
   personAccepted: 'They accepted',
+  stepUp: 'Sign in with a second factor',
+  stepUpBody:
+    'Pay is shown to those who signed in with a second factor (a passkey or a code) in the last 12 hours.',
   newCompensation: 'Set new pay',
   orgCommitments: 'The organization’s commitments',
   confirmClosure:
@@ -987,4 +995,81 @@ const PEOPLE_OPS_EN: PeopleOpsText = {
 
 export function peopleOpsText(lang: Lang): PeopleOpsText {
   return lang === 'en' ? PEOPLE_OPS_EN : PEOPLE_OPS_TR;
+}
+
+/** The candidate's private status page (security review 2026-12-05). */
+export interface StatusText {
+  title: string;
+  stages: Record<string, string>;
+  withdrawnNote: string;
+  messages: string;
+  noMessages: (date: string) => string;
+  withdraw: string;
+  withdrawConfirm: string;
+  withdrawn: string;
+  erase: string;
+  eraseConfirm: string;
+  erased: string;
+  keepLink: string;
+  linkLabel: string;
+  notFound: string;
+  failed: string;
+}
+
+const STATUS_TR: StatusText = {
+  title: 'Başvurunuzun durumu',
+  stages: {
+    applied: 'Başvurunuz alındı',
+    meet_first: 'Tanışma aşamasında',
+    interview: 'Görüşme aşamasında',
+    offer: 'Teklif aşamasında',
+    hired: 'Sonuçlandı: aramıza hoş geldiniz',
+    archived: 'Sonuçlandı',
+  },
+  withdrawnNote: 'Başvurunuzu geri çektiniz.',
+  messages: 'Size yazılanlar',
+  noMessages: (date) => `Henüz bir mesaj yok. En geç ${date} tarihine kadar size cevap yazılacak.`,
+  withdraw: 'Başvurumu geri çek',
+  withdrawConfirm: 'Başvurunuz geri çekilecek. Devam edilsin mi?',
+  withdrawn: 'Başvurunuz geri çekildi.',
+  erase: 'Başvurumu ve verilerimi sil',
+  eraseConfirm:
+    'Başvurunuz ve bu başvuruyla ilgili bütün veriler kalıcı olarak silinecek. Bu geri alınamaz. Devam edilsin mi?',
+  erased: 'Başvurunuz ve verileriniz silindi.',
+  keepLink:
+    'Bu sayfanın adresini saklayın: başvurunuzu buradan takip eder, size yazılanları okur, isterseniz geri çeker ya da silersiniz. Adres size özeldir, kimseyle paylaşmayın.',
+  linkLabel: 'Başvurunuzu buradan takip edin',
+  notFound: 'Bu bağlantıya ait bir başvuru yok; silinmiş olabilir.',
+  failed: 'Olmadı. Lütfen tekrar deneyin.',
+};
+
+const STATUS_EN: StatusText = {
+  title: 'Your application',
+  stages: {
+    applied: 'Application received',
+    meet_first: 'Getting to know you',
+    interview: 'Interviewing',
+    offer: 'Offer stage',
+    hired: 'Concluded: welcome aboard',
+    archived: 'Concluded',
+  },
+  withdrawnNote: 'You withdrew your application.',
+  messages: 'Messages to you',
+  noMessages: (date) => `No message yet. You will get an answer by ${date}.`,
+  withdraw: 'Withdraw my application',
+  withdrawConfirm: 'Your application will be withdrawn. Continue?',
+  withdrawn: 'Your application was withdrawn.',
+  erase: 'Delete my application and data',
+  eraseConfirm:
+    'Your application and all data about it will be deleted for good. This can’t be undone. Continue?',
+  erased: 'Your application and data were deleted.',
+  keepLink:
+    'Keep this page’s address: here you follow your application, read what was written to you, and withdraw or delete it if you wish. The address is yours alone; don’t share it.',
+  linkLabel: 'Follow your application here',
+  notFound: 'There is no application for this link; it may have been deleted.',
+  failed: 'That didn’t work. Please try again.',
+};
+
+export function statusText(lang: Lang): StatusText {
+  return lang === 'en' ? STATUS_EN : STATUS_TR;
 }

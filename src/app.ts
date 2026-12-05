@@ -2,6 +2,9 @@ import { Hono } from 'hono';
 import { oidcAuth } from './auth/oidc';
 import { type AppEnv, securityHeaders } from './http';
 import { FORMS_JS } from './web/assets';
+import { READEX_PRO_WOFF2_B64 } from './web/font';
+
+const FONT = Uint8Array.from(atob(READEX_PRO_WOFF2_B64), (ch) => ch.charCodeAt(0));
 import { appUiRoutes } from './routes/app-ui';
 import { homeRoutes } from './routes/home';
 import { jobRoutes } from './routes/jobs';
@@ -19,6 +22,13 @@ app.get('/assets/forms.js', (c) =>
   c.body(FORMS_JS, 200, {
     'content-type': 'text/javascript; charset=utf-8',
     'cache-control': 'public, max-age=300',
+  }),
+);
+
+app.get('/assets/readex-pro-latin.woff2', (c) =>
+  c.body(FONT, 200, {
+    'content-type': 'font/woff2',
+    'cache-control': 'public, max-age=31536000, immutable',
   }),
 );
 

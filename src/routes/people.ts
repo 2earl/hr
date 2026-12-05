@@ -2,7 +2,7 @@ import { type Context, Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
-import { requirePermission } from '../authz';
+import { requirePermission, requireStepUp } from '../authz';
 import {
   canAcknowledgeCovenant,
   canReadLedger,
@@ -307,9 +307,10 @@ peopleRoutes.post(
 /** GDPR / KVKK data portability export for a person */
 peopleRoutes.get(
   '/v1/orgs/:orgId/people/:personId/export',
-  // A full export holds private counsel and pay: people stewards only. The person exports
-  // their own record at `GET /v1/orgs/:orgId/me/export`.
+  // A full export holds private counsel and pay: people stewards only, after a strong sign-in.
+  // The person exports their own record at `GET /v1/orgs/:orgId/me/export`.
   requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
+  requireStepUp(),
   async (c) => {
     const orgId = c.req.param('orgId');
     const personId = c.req.param('personId');

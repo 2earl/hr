@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
-import { getCookie } from 'hono/cookie';
 import { systemClock } from '../adapters/system';
 import { holds, isOrgMember, organizationsOf } from '../authz';
 import { escHtml, renderPage } from '../brand';
+import { loadSession, recentStrongSignIn } from '../session';
 import type { HrPermission } from '../domain/authz-manifest';
 import {
   ADAB_SIGNALS,
@@ -54,15 +54,6 @@ import { clientId } from '../auth/oidc';
  * `/assets/forms.js` with the session’s CSRF token.
  */
 export const appUiRoutes = new Hono<AppEnv>();
-
-interface SessionRow {
-  id: string;
-  user_id: string;
-  org_id: string | null;
-  aal2_at: number | null;
-  csrf_token: string;
-  expires_at: number;
-}
 
 type Tab = 'me' | 'jobs' | 'people' | 'leave' | 'payroll' | 'audit';
 
@@ -122,21 +113,9 @@ function chooser(
   return page(lang, title, `<h1>${escHtml(text.chooseOrg)}</h1>${rows}`);
 }
 
-async function consoleSession(
-  c: { env: Env; req: { header(name: string): string | undefined } },
-  sessionId: string | undefined,
-) {
-  if (!sessionId) return null;
-  return c.env.DB.prepare(
-    'SELECT id, user_id, org_id, aal2_at, csrf_token, expires_at FROM console_sessions WHERE id = ? AND expires_at > ?',
-  )
-    .bind(sessionId, systemClock.now())
-    .first<SessionRow>();
-}
-
 // The chooser again, to switch to another organization.
 appUiRoutes.get('/app/org', async (c) => {
-  const session = await consoleSession(c, getCookie(c, 'hr_session', 'host'));
+  const session = await loadSession(c);
   if (!session) return c.redirect('/auth/login?next=/app', 302);
   const lang = await resolveLang(c, session.user_id);
   const dict = t(lang);
@@ -154,7 +133,7 @@ appUiRoutes.get('/app/org', async (c) => {
 
 // Opens the chosen organization: the session's CSRF token, and membership checked with login.
 appUiRoutes.post('/app/org', async (c) => {
-  const session = await consoleSession(c, getCookie(c, 'hr_session', 'host'));
+  const session = await loadSession(c);
   if (!session) return c.redirect('/auth/login?next=/app', 302);
   const form = await c.req.formData();
   const org = form.get('org');
@@ -179,15 +158,8 @@ appUiRoutes.post('/app/org', async (c) => {
 });
 
 appUiRoutes.get('/app', async (c) => {
-  const sessionId = getCookie(c, 'hr_session', 'host');
-  if (!sessionId) return c.redirect('/auth/login?next=/app', 302);
-
   const now = systemClock.now();
-  const session = await c.env.DB.prepare(
-    'SELECT id, user_id, org_id, aal2_at, csrf_token, expires_at FROM console_sessions WHERE id = ? AND expires_at > ?',
-  )
-    .bind(sessionId, now)
-    .first<SessionRow>();
+  const session = await loadSession(c);
   if (!session) return c.redirect('/auth/login?next=/app', 302);
 
   const queryLang = c.req.query('lang');
@@ -285,9 +257,13 @@ appUiRoutes.get('/app', async (c) => {
       lang,
       can,
       session.user_id,
+      recentStrongSignIn(session.aal2_at),
     );
   } else if (tab === 'payroll') {
-    contentHtml = await renderPayroll(c.env.DB, org, c.req.query('month'), ops, dict, lang);
+    // Pay is shown after a strong sign-in only, the same rule as the payroll API.
+    contentHtml = recentStrongSignIn(session.aal2_at)
+      ? await renderPayroll(c.env.DB, org, c.req.query('month'), ops, dict, lang)
+      : stepUpCard(ops);
   } else {
     contentHtml = await renderStaffTab(c.env.DB, org, tab, text, dict, lang, can, session.user_id);
   }
@@ -489,9 +465,11 @@ async function renderStaffTab(
         .prepare(
           `SELECT lr.id, lr.start_date, lr.end_date, lr.days, lr.status, lr.reason, p.full_name, p.user_id
            FROM leave_requests lr JOIN people p ON p.id = lr.person_id AND p.org_id = lr.org_id
-           WHERE lr.org_id = ? ORDER BY (lr.status = 'pending') DESC, lr.created_at DESC LIMIT 100`,
+           WHERE lr.org_id = ? AND (? = 1 OR p.user_id = ?)
+           ORDER BY (lr.status = 'pending') DESC, lr.created_at DESC LIMIT 100`,
         )
-        .bind(orgId),
+        // Others' leave (reasons, sick leave) only for approvers; everyone else sees their own.
+        .bind(orgId, can.has('hr:leave.approve') ? 1 : 0, userId),
       db.prepare('SELECT COUNT(*) AS n FROM org_holidays WHERE org_id = ?').bind(orgId),
       db
         .prepare(
@@ -1156,6 +1134,7 @@ async function renderPerson(
   lang: Lang,
   can: ReadonlySet<HrPermission>,
   userId: string,
+  strong: boolean,
 ): Promise<string> {
   const langParam = lang === 'en' ? '&lang=en' : '';
   const back = `<p><a href="/app?tab=people${langParam}">${escHtml(ops.backToPeople)}</a></p>`;
@@ -1417,7 +1396,9 @@ async function renderPerson(
 
   // Pay (organization admins only).
   let pay = '';
-  if (can.has('hr:org.admin')) {
+  if (can.has('hr:org.admin') && !strong) {
+    pay = stepUpCard(ops);
+  } else if (can.has('hr:org.admin')) {
     const termRows = (terms?.results ?? []) as {
       currency: string;
       monthly_amount_minor: number;
@@ -1509,3 +1490,8 @@ const selectWith = (
         `<option value="${escHtml(v)}"${v === selected ? ' selected' : ''}>${escHtml(l)}</option>`,
     )
     .join('')}</select></label>`;
+
+/** Pay needs a recent strong sign-in (AAL2); this offers it. */
+function stepUpCard(ops: PeopleOpsText): string {
+  return `<section class="card"><p>${escHtml(ops.stepUpBody)}</p><p><a class="btn" href="/auth/login?aal2=1&next=/app">${escHtml(ops.stepUp)}</a></p></section>`;
+}

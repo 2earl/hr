@@ -1,17 +1,16 @@
 import { loginSignOutUrl, resolveLang } from '../lang';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { endSession, loadSession, startSession } from '../session';
 import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from 'jose';
 import { systemClock } from '../adapters/system';
-import { b64u, newId, safeEqual, sha256 } from '../crypto';
+import { b64u, safeEqual, sha256 } from '../crypto';
 import { HR_SCOPES } from '../domain/authz-manifest';
 import { type AppEnv, problem } from '../http';
 import { type AuthServerBinding, validateBearerRequest } from './token';
 
 export const CONSOLE_SCOPE = 'hr:console';
 const LOGIN_COOKIE = 'hr_login';
-const SESSION_COOKIE = 'hr_session';
-const SESSION_TTL_S = 60 * 60 * 12; // 12 hours
 const BACKCHANNEL_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 const SAFE_NEXT = /^\/(app|careers)(\/[A-Za-z0-9._~/-]*)?(\?org=org_[A-Za-z0-9_-]{1,60})?$/;
 
@@ -27,17 +26,6 @@ function safeNext(v: string | undefined): string {
 }
 
 const randomToken = () => b64u.enc(crypto.getRandomValues(new Uint8Array(32)));
-
-interface SessionRow {
-  id: string;
-  user_id: string;
-  sid: string | null;
-  area: 'tenant' | 'staff';
-  org_id: string | null;
-  aal2_at: number | null;
-  csrf_token: string;
-  expires_at: number;
-}
 
 /** Client ID Metadata Document for OAuth 2.1 / OIDC public client with PKCE. */
 oidcAuth.get('/client.json', (c) =>
@@ -166,53 +154,29 @@ oidcAuth.get('/callback', async (c) => {
   }
   if (!validated) return problem(c, 401, 'invalid_token');
 
-  const now = systemClock.now();
-  const sessionId = newId('hrs');
-  const csrfToken = randomToken();
   const aal2At = typeof validated.props?.aal2At === 'number' ? validated.props.aal2At : null;
   const sid = typeof validated.props?.sid === 'string' ? validated.props.sid : null;
-  const orgId = typeof validated.props?.org === 'string' ? validated.props.org : parsed.o;
+  // The organization comes from login's token only. The one asked for at /auth/login is a hint
+  // for login, never trusted here: without it the console asks login which organizations the
+  // person is in.
+  const orgId = typeof validated.props?.org === 'string' ? validated.props.org : null;
 
-  await c.env.DB.prepare(
-    `INSERT INTO console_sessions
-       (id, user_id, sid, area, org_id, aal2_at, csrf_token, created_at, last_seen_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      sessionId,
-      validated.userId,
-      sid,
-      parsed.a,
-      orgId,
-      aal2At,
-      csrfToken,
-      now,
-      now,
-      now + SESSION_TTL_S,
-    )
-    .run();
-
-  setCookie(c, SESSION_COOKIE, sessionId, {
-    prefix: 'host',
-    httpOnly: true,
-    secure: true,
-    sameSite: 'Lax',
-    path: '/',
-    maxAge: SESSION_TTL_S,
+  await startSession(c, {
+    user_id: validated.userId,
+    sid,
+    area: parsed.a,
+    org_id: orgId,
+    aal2_at: aal2At,
   });
 
   return c.redirect(parsed.n, 302);
 });
 
 oidcAuth.post('/logout', async (c) => {
-  const sid = getCookie(c, SESSION_COOKIE, 'host');
-  if (sid) {
-    await c.env.DB.prepare('DELETE FROM console_sessions WHERE id = ?').bind(sid).run();
-  }
-  deleteCookie(c, SESSION_COOKIE, { prefix: 'host', path: '/', secure: true });
+  await endSession(c);
   // Then login's sign-out screen: only hr, every 2earl app in this browser, or everywhere (login
   // DESIGN §4.11). The console's form goes there; a plain form post is sent there.
-  const endSession = loginSignOutUrl(
+  const signOutUrl = loginSignOutUrl(
     c.env.LOGIN_ORIGIN,
     clientId(c.env.ORIGIN),
     `${c.env.ORIGIN}/`,
@@ -222,9 +186,9 @@ oidcAuth.post('/logout', async (c) => {
     type.startsWith('application/x-www-form-urlencoded') ||
     type.startsWith('multipart/form-data')
   ) {
-    return c.redirect(endSession, 303);
+    return c.redirect(signOutUrl, 303);
   }
-  return c.json({ ok: true, end_session: endSession });
+  return c.json({ ok: true, end_session: signOutUrl });
 });
 
 /** OIDC Back-Channel Logout 1.0 */
@@ -249,6 +213,13 @@ oidcAuth.post('/backchannel-logout', async (c) => {
       issuer: c.env.LOGIN_ORIGIN,
       audience: clientId(c.env.ORIGIN),
     });
+    // OpenID Connect Back-Channel Logout 1.0 §2.6: no nonce, and recent (5 minutes, a little
+    // clock skew allowed), so an old token can't be replayed.
+    if (payload.nonce !== undefined) return problem(c, 400, 'invalid_logout_token');
+    const nowS = systemClock.now();
+    if (typeof payload.iat !== 'number' || payload.iat < nowS - 300 || payload.iat > nowS + 60) {
+      return problem(c, 400, 'invalid_logout_token');
+    }
     const events = payload.events as Record<string, unknown> | undefined;
     if (!events || !(BACKCHANNEL_EVENT in events)) {
       return problem(c, 400, 'invalid_logout_token');
@@ -271,14 +242,7 @@ oidcAuth.post('/backchannel-logout', async (c) => {
 });
 
 oidcAuth.get('/me', async (c) => {
-  const sessionId = getCookie(c, SESSION_COOKIE, 'host');
-  if (!sessionId) return problem(c, 401, 'unauthorized');
-  const now = systemClock.now();
-  const row = await c.env.DB.prepare(
-    'SELECT id, user_id, area, org_id, aal2_at, expires_at FROM console_sessions WHERE id = ? AND expires_at > ?',
-  )
-    .bind(sessionId, now)
-    .first<SessionRow>();
+  const row = await loadSession(c);
   if (!row) return problem(c, 401, 'unauthorized');
   return c.json({
     user_id: row.user_id,
@@ -303,16 +267,9 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     return;
   }
 
-  const sessionId = getCookie(c, SESSION_COOKIE, 'host');
-  if (!sessionId) return problem(c, 401, 'unauthorized');
-
-  const now = systemClock.now();
-  const row = await c.env.DB.prepare(
-    'SELECT * FROM console_sessions WHERE id = ? AND expires_at > ?',
-  )
-    .bind(sessionId, now)
-    .first<SessionRow>();
+  const row = await loadSession(c);
   if (!row) return problem(c, 401, 'unauthorized');
+  const now = systemClock.now();
 
   const method = c.req.method.toUpperCase();
   if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {

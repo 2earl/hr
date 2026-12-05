@@ -8,7 +8,13 @@ import { PAGE_CSS } from './web/assets';
  * - 4-facet brand band (#ed1c24, #f15a24, #f7931e, #fbb03b)
  */
 export const BRAND_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&display=swap');
+@font-face {
+  font-family: 'Readex Pro';
+  src: url('/assets/readex-pro-latin.woff2') format('woff2');
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   --red: #ed1c24;

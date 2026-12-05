@@ -1,5 +1,7 @@
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { sessionKey } from '../src/session';
+import { consoleCookie } from './helpers';
 
 /** WP-15: the `/app` console shows only what login allows, in Turkish first. */
 const login = env.AUTHZ as unknown as {
@@ -16,13 +18,7 @@ const ORG = 'org_console';
 const ADMIN = `Bearer t:usr_admin:${ORG}:hr:console`;
 
 async function session(userId: string, id = `ses_${userId}`): Promise<string> {
-  await env.DB.prepare(
-    `INSERT INTO console_sessions (id, user_id, area, org_id, aal2_at, csrf_token, created_at, last_seen_at, expires_at)
-     VALUES (?, ?, 'tenant', ?, NULL, 'csrf_ok', 0, 0, 4102444800)`,
-  )
-    .bind(id, userId, ORG)
-    .run();
-  return `__Host-hr_session=${id}`;
+  return consoleCookie(userId, ORG, { secret: id });
 }
 
 const open = (cookie: string, query = '') =>
@@ -170,13 +166,7 @@ describe('/app console', () => {
 
 describe('/app without an organization in the sign-in', () => {
   async function bare(userId: string): Promise<string> {
-    await env.DB.prepare(
-      `INSERT INTO console_sessions (id, user_id, area, org_id, aal2_at, csrf_token, created_at, last_seen_at, expires_at)
-       VALUES (?, ?, 'tenant', NULL, NULL, 'csrf_ok', 0, 0, 4102444800)`,
-    )
-      .bind(`ses_${userId}`, userId)
-      .run();
-    return `__Host-hr_session=ses_${userId}`;
+    return consoleCookie(userId, null, { secret: `ses_${userId}` });
   }
   const choose = (cookie: string, org: string, csrf = 'csrf_ok') =>
     exports.default.fetch('https://hr.2earl.com/app/org', {
@@ -188,7 +178,7 @@ describe('/app without an organization in the sign-in', () => {
   const orgOf = async (userId: string) =>
     (
       await env.DB.prepare('SELECT org_id FROM console_sessions WHERE id = ?')
-        .bind(`ses_${userId}`)
+        .bind(await sessionKey(`ses_${userId}`))
         .first<{ org_id: string | null }>()
     )?.org_id ?? null;
 

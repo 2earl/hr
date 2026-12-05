@@ -23,6 +23,18 @@
 
 ## Notes for the next session
 
+- **2026-12-05, security review (`test/security.test.ts`):**
+  - Console session IDs were the cookie's secret itself; only its SHA-256 is stored now (migration 0012 signs everyone out once).
+  - A session took the organization named in `/auth/login?org=` when login's token had none; now only login's token decides.
+  - Every member (login's default `hr:viewer`) could list everyone's leave, reasons and sick leave included; now approvers see all, others their own.
+  - `POST /leave/balances` accepted another organization's person and leave type, and its conflict key could overwrite that organization's balance; leave requests accepted a foreign leave type. Both checked now.
+  - Any `hr:leave.approve` holder decided anyone's leave; now the person's manager or a people steward.
+  - Concurrent audit writes failed on `UNIQUE(org_id, seq)` after the action had happened; appends retry.
+  - Pay, full exports, erasure, organization settings and API credentials need a strong sign-in (AAL2) in the last 12 hours; service accounts can't manage credentials.
+  - Google Fonts sent every visitor's address to Google (GDPR; LG München I, 3 O 17493/20); the font is served from hr.2earl.com. HSTS, COOP, Permissions-Policy and a stricter CSP added.
+  - Replies to candidates were stored but never reached them (there is no mail): each application now has a private status page (`/careers/status/<secret>`, only the hash stored, migration 0013) to read answers, withdraw or erase.
+  - Hiring only from interview or offer; back-channel logout tokens must be recent and carry no nonce.
+
 - **2026-12-05, sign-in fix outside the work packages:** "Sign in with 2earl Login" on the home page names no organization, so every sign-in from there ended on "This session isn’t tied to an organization". `/app` now asks login's `OrganizationDirectory.membershipsOf`: one organization opens directly, several get a chooser (`GET`/`POST /app/org`, session CSRF token, membership checked with `roleOf`), none get a link to make one in login; login unreachable → 503. The console header links to the chooser. Tests: `test/console.test.ts`.
 - **2026-12-05, deploys:** every merge to `main` deploys by itself once `ci` passes (`deploy.yml`, `workflow_run`). A short-lived change (#2) made deploys manual-only; it was reverted the same day because merges then stopped reaching production. Approval before production comes from a required reviewer on the `production` environment, not from the workflow.
 - **2026-12-05, WP-13:** before it, every organization member (login's default `hr:viewer` holds `hr:people.read`) could read anyone's private _Naseehah_ reviews and check-ins, export anyone's record, and acknowledge a covenant or write a reflection in someone else's name. Tests: `test/trust-ledger.test.ts`.

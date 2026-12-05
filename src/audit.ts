@@ -50,8 +50,26 @@ async function computeAuditHash(row: Omit<AuditRow, 'hash'>): Promise<string> {
 /**
  * Appends an immutable, hash-chained audit entry for an organization (or `'platform'`).
  * Never include PII (names, emails, phone numbers, free-text notes) in `detail`.
+ *
+ * Two writers can read the same last entry at once; `UNIQUE(org_id, seq)` refuses the second,
+ * which then reads the new last entry and tries again, so no entry is lost and the chain holds.
  */
 export async function appendAudit(db: D1Database, input: AuditEntryInput): Promise<AuditRow> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try {
+      return await appendAuditOnce(db, input);
+    } catch (err) {
+      lastError = err;
+      if (!/UNIQUE|constraint/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      // A short random pause, so writers that collided don't collide again.
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 5 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
+async function appendAuditOnce(db: D1Database, input: AuditEntryInput): Promise<AuditRow> {
   const last = await db
     .prepare('SELECT seq, hash FROM audit_logs WHERE org_id = ? ORDER BY seq DESC LIMIT 1')
     .bind(input.org_id)

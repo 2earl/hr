@@ -174,7 +174,8 @@ const loginStandIn = {
         if (state.down) throw new Error('login_down');
         // Format: t:<userId>:<orgId>:<scope1,scope2>
         // Format: sa:<id>:<orgId>:<scopes> is a service account's token.
-        if (token.startsWith('t:') || token.startsWith('sa:')) {
+        // Format: w:<userId>:<orgId>:<scopes> is a person's token without a recent second factor.
+        if (token.startsWith('t:') || token.startsWith('sa:') || token.startsWith('w:')) {
           const [kind, userId, orgId, scopesRaw] = token.split(':');
           return {
             userId,
@@ -183,7 +184,7 @@ const loginStandIn = {
             expiresAt: Math.floor(Date.now() / 1000) + 900,
             props: {
               org: orgId || null,
-              aal2At: Math.floor(Date.now() / 1000),
+              aal2At: kind === 'w' ? null : Math.floor(Date.now() / 1000),
               sid: 'sid_test_1',
               ...(kind === 'sa' ? { kind: 'service_account' } : {}),
             },

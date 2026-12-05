@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 import type { HrPermission } from './domain/authz-manifest';
 import { type AppEnv, problem } from './http';
+import { recentStrongSignIn } from './session';
 
 export interface Subject {
   type: 'user' | 'service_account';
@@ -306,6 +307,29 @@ export function requirePermission(
       return problem(c, 503, 'auth_unavailable');
     }
 
+    await next();
+  };
+}
+
+/**
+ * For pay, full exports, erasure, organization settings and API credentials: the caller signed
+ * in with a second factor (AAL2) within the last 12 hours. A person is sent to sign in again
+ * with `aal2=1`; service accounts are refused unless `serviceAccounts` allows them.
+ */
+export function requireStepUp(
+  options: { serviceAccounts?: boolean } = {},
+): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const auth = c.get('auth');
+    if (!auth) return problem(c, 401, 'unauthorized');
+    if (auth.subject.type === 'service_account') {
+      if (!options.serviceAccounts) return problem(c, 403, 'people_only');
+      await next();
+      return;
+    }
+    if (!recentStrongSignIn(auth.aal2At)) {
+      return c.json({ error: 'step_up_required', sign_in: '/auth/login?aal2=1&next=/app' }, 403);
+    }
     await next();
   };
 }
