@@ -4,27 +4,28 @@
 
 ## Work Packages
 
-| WP    | Title                                                    | Status    | Notes                                                               |
-| :---- | :------------------------------------------------------- | :-------- | :------------------------------------------------------------------ |
-| WP-01 | Repository, EU D1 Schema & CI/CD                         | `done`    | Deployed at `https://hr.2earl.com` with EU D1 (`hr`).               |
-| WP-02 | 2earl Login OIDC/PKCE, IAM & AccountEvents               | `done`    | PR `2earl/login#135` merged and deployed to `login.2earl.com`.      |
-| WP-03 | Recruiting & ATS + Public Feeds + Meet First             | `done`    | JSON/HTML feeds, Meet First apply, stages, feedback, hire, erasure. |
-| WP-04 | People Directory, Leave, Audit & `/app` Console          | `done`    | Onboarding tasks, SCIM sync, leave, hash-chained audit, `/app`.     |
-| WP-05 | Adab-First Candidate Stewardship (No-Ghosting SLA)       | `done`    | Blind review, SLA overdue tracking, dignified TR/EN responses.      |
-| WP-06 | Firasah & Non-Obvious Signal Engine (Person Acquisition) | `done`    | Asymmetric prompts, markers, touchpoints, Shura mirror.             |
-| WP-07 | Amanah Covenants, 30/60/90-Day Shura & Trust Continuity  | `done`    | Mutual covenants, acknowledgements, 30/60/90-day Shura check-ins.   |
-| WP-08 | Adl Leave Equity & Hijri/National Holiday Calendars      | `done`    | Holiday calendars, TR/Eid seeding, equitable working-day count.     |
-| WP-09 | `2earl.com/careers` Integration & Service Accounts       | `done`    | SA binding management + public feed apply_url & careers_url.        |
-| WP-10 | Naseehah Growth & Sincere Counsel Reviews                | `done`    | Non-ranking, private Naseehah reviews + mutual person reflection.   |
-| WP-11 | Halal Payroll & Zakat-Ready Summaries                    | `done`    | Compensation terms, monthly payroll summary, zero riba/late fees.   |
-| WP-12 | On-Premises / Self-Hosted Packaging                      | `done`    | Pure domain barrel export, Node adapters, and SELF_HOSTING.md.      |
-| WP-13 | Trust Ledger Privacy & Person Self-Service               | `done`    | Ledger readers narrowed; person-only acts; `/me`; migration 0008.   |
-| WP-14 | Exact Payroll                                            | `planned` | Integer minor units; leave days within the month only.              |
+| WP    | Title                                                    | Status | Notes                                                               |
+| :---- | :------------------------------------------------------- | :----- | :------------------------------------------------------------------ |
+| WP-01 | Repository, EU D1 Schema & CI/CD                         | `done` | Deployed at `https://hr.2earl.com` with EU D1 (`hr`).               |
+| WP-02 | 2earl Login OIDC/PKCE, IAM & AccountEvents               | `done` | PR `2earl/login#135` merged and deployed to `login.2earl.com`.      |
+| WP-03 | Recruiting & ATS + Public Feeds + Meet First             | `done` | JSON/HTML feeds, Meet First apply, stages, feedback, hire, erasure. |
+| WP-04 | People Directory, Leave, Audit & `/app` Console          | `done` | Onboarding tasks, SCIM sync, leave, hash-chained audit, `/app`.     |
+| WP-05 | Adab-First Candidate Stewardship (No-Ghosting SLA)       | `done` | Blind review, SLA overdue tracking, dignified TR/EN responses.      |
+| WP-06 | Firasah & Non-Obvious Signal Engine (Person Acquisition) | `done` | Asymmetric prompts, markers, touchpoints, Shura mirror.             |
+| WP-07 | Amanah Covenants, 30/60/90-Day Shura & Trust Continuity  | `done` | Mutual covenants, acknowledgements, 30/60/90-day Shura check-ins.   |
+| WP-08 | Adl Leave Equity & Hijri/National Holiday Calendars      | `done` | Holiday calendars, TR/Eid seeding, equitable working-day count.     |
+| WP-09 | `2earl.com/careers` Integration & Service Accounts       | `done` | SA binding management + public feed apply_url & careers_url.        |
+| WP-10 | Naseehah Growth & Sincere Counsel Reviews                | `done` | Non-ranking, private Naseehah reviews + mutual person reflection.   |
+| WP-11 | Halal Payroll & Zakat-Ready Summaries                    | `done` | Compensation terms, monthly payroll summary, zero riba/late fees.   |
+| WP-12 | On-Premises / Self-Hosted Packaging                      | `done` | Pure domain barrel export, Node adapters, and SELF_HOSTING.md.      |
+| WP-13 | Trust Ledger Privacy & Person Self-Service               | `done` | Ledger readers narrowed; person-only acts; `/me`; migration 0008.   |
+| WP-14 | Exact Payroll                                            | `done` | Integer minor units (migration 0009); leave split across months.    |
 
 ## Notes for the next session
 
 - **2026-12-05, deploys need approval:** `deploy.yml` runs only by `workflow_dispatch` on `main`. A merge no longer deploys; the owner approves, then `deploy` is started and observed.
 - **2026-12-05, WP-13:** before it, every organization member (login's default `hr:viewer` holds `hr:people.read`) could read anyone's private _Naseehah_ reviews and check-ins, export anyone's record, and acknowledge a covenant or write a reflection in someone else's name. Tests: `test/trust-ledger.test.ts`.
+- **2026-12-05, WP-14:** compensation was a floating-point `REAL`, and a leave crossing two months counted in full in both. Payroll summaries now also return `*_minor` amounts and `totals_minor_by_currency`. Not settled (needs the owner): unpaid leave is counted in working days but deducted at monthly/30 (calendar basis), so a five-day unpaid week deducts 5/30, not 7/30; joiners and mid-month raises get the whole month. Tests: `test/payroll.test.ts`.
 
 - **2026-12-03, security fix outside the work packages (`POST /v1/orgs`):** setting an organization up in HR now asks login first. Before, any signed-in account could create the HR record for any organization ID with a name and slug of its choice, and a real owner's sign-up left HR switched off in login (the enrol call needed `hr:tenants.manage` and its failure was swallowed). Now: the caller must be the organization's owner or admin (login turns HR on through `OrganizationProvisioning.enrolSelfService`) or hold `hr:tenants.manage` (`Authorization.enrol`); nothing is kept when login refuses, has HR suspended or removed, or can't be asked (503). The `PROVISION` binding carries `props: { service: "hr" }`. Tests: `test/org-setup.test.ts`.
 

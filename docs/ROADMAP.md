@@ -69,5 +69,7 @@ A review on 2026-12-05 found that the Phase 2–3 features worked but were reach
   - Only the person acknowledges, reflects or answers as the person; the organization's side of a covenant is acknowledged by the manager or a steward, never by the person; no one records a ledger entry about themself.
   - `/v1/orgs/:orgId/me` (own record, ledger, leave balances), `/me/export`, and the person's own side of each Shura check-in (`person_org_kept_promises`, `person_note`).
   - The steward export requires `hr:people.write` and includes the whole ledger and compensation terms.
-- **WP-14: Exact Payroll** (`planned`, depends on: `WP-11`)
-  - Money stored and computed in integer minor units; leave days counted only where they fall inside the month.
+- **WP-14: Exact Payroll** (`done`, depends on: `WP-11`)
+  - Money stored and computed in integer minor units (migration 0009); `monthly_amount_minor` accepted alongside `monthly_amount` (at most two decimals).
+  - Leave crossing a month boundary counts only its working days inside the month (weekends and organization holidays excluded), never more than approved; real month lengths.
+  - Open questions for the owner: unpaid leave is deducted per working day at a thirtieth of the month (calendar basis), and joiners and mid-month raises are paid the whole month.

@@ -42,7 +42,7 @@ describe('WP-12: Pure domain portability & on-premises adapters', () => {
         {
           person_id: 'emp_1',
           currency: 'TRY',
-          monthly_amount: 60000,
+          monthly_amount_minor: 6_000_000,
           payment_day: 1,
           effective_from: '2026-12-01',
         },
