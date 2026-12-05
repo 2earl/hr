@@ -616,6 +616,14 @@ orgRoutes.get(
       ['checkins', 'SELECT * FROM shura_checkins WHERE org_id = ?'],
       ['naseehah_reviews', 'SELECT * FROM naseehah_reviews WHERE org_id = ?'],
       ['compensation_terms', 'SELECT * FROM compensation_terms WHERE org_id = ?'],
+      [
+        'offers',
+        `SELECT id, candidate_id, job_title, employment_type, start_date, currency, monthly_amount_minor,
+                payment_day, promises, status, expires_on, person_id, created_by, sent_at, responded_at,
+                decline_note, updated_at
+         FROM offers WHERE org_id = ?`,
+      ],
+      ['candidate_interviewers', 'SELECT * FROM candidate_interviewers WHERE org_id = ?'],
       ['ai_usage', 'SELECT * FROM ai_usage WHERE org_id = ?'],
       ['audit_log', 'SELECT * FROM audit_logs WHERE org_id = ? ORDER BY seq'],
     ] as const;

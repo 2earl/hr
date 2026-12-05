@@ -1934,6 +1934,12 @@ const UI_TR: UiMessages = {
     too_many_criteria: ['En fazla 8 ölçüt yazın.', 'criteria'],
     invalid_ratings: ['Ölçüt puanları 1 ile 4 arasında olmalı.'],
     invalid_interviewer: ['Görüşmeciyi ekipten seçin.', 'person_id'],
+    offer_start_in_past: ['Başlama tarihi bugünden önce olamaz.', 'start_date'],
+    invalid_expiry: ['Yanıt süresi 3 ile 30 gün arasında olmalı.', 'expires_in_days'],
+    invalid_promises: ['Sözler en fazla 3000 karakter olabilir.', 'promises'],
+    offer_open: ['Yanıt bekleyen bir teklif var; yenisi için önce onu geri çekin.'],
+    offer_closed: ['Bu teklif artık yanıtlanamıyor.'],
+    not_ready_for_offer: ['Teklif, görüşme aşamasındaki adaylara gönderilir.'],
     end_before_start: ['Son gün, işe başlama tarihinden önce olamaz.', 'end_date'],
     invalid_leaving_reason: ['Bir neden türü seçin.', 'reason'],
     invalid_name: ['Ad 2 ile 120 karakter arasında olmalı.', 'full_name', 'name'],
@@ -2019,6 +2025,12 @@ const UI_EN: UiMessages = {
     too_many_criteria: ['Write at most 8 criteria.', 'criteria'],
     invalid_ratings: ['Criterion ratings are from 1 to 4.'],
     invalid_interviewer: ['Choose the interviewer from the team.', 'person_id'],
+    offer_start_in_past: ['The start date can’t be in the past.', 'start_date'],
+    invalid_expiry: ['The time to answer is 3 to 30 days.', 'expires_in_days'],
+    invalid_promises: ['Promises can be at most 3000 characters.', 'promises'],
+    offer_open: ['An offer awaits an answer; withdraw it before sending a new one.'],
+    offer_closed: ['This offer can no longer be answered.'],
+    not_ready_for_offer: ['Offers go to candidates at the interview stage.'],
     end_before_start: ['The last day can’t be before the start date.', 'end_date'],
     invalid_leaving_reason: ['Choose a reason.', 'reason'],
     invalid_name: ['The name must be 2 to 120 characters.', 'full_name', 'name'],
@@ -2271,7 +2283,7 @@ const PRIVACY_TR: PrivacyText = {
     {
       heading: 'Hangi veriler, neden',
       paragraphs: [
-        'Adaylar: adınız, e-postanız, isteğe bağlı telefonunuz ve bağlantılarınız, “önce tanışalım” notunuz, size yazılan mesajlar ve kurumun başvurunuz hakkındaki değerlendirmeleri. Amaç, başvurunuzu bir insanın değerlendirmesi ve size zamanında yanıt verilmesidir (açık rızanız ve sözleşme öncesi adımlar; KVKK md. 5/1, 5/2-c; GDPR md. 6/1-a, 6/1-b).',
+        'Adaylar: adınız, e-postanız, isteğe bağlı telefonunuz ve bağlantılarınız, “önce tanışalım” notunuz, size yazılan mesajlar, kurumun başvurunuz hakkındaki değerlendirmeleri ve size yapılan yazılı teklif (ücret, başlama tarihi, sözler) ile yanıtınız. Amaç, başvurunuzu bir insanın değerlendirmesi ve size zamanında yanıt verilmesidir (açık rızanız ve sözleşme öncesi adımlar; KVKK md. 5/1, 5/2-c; GDPR md. 6/1-a, 6/1-b).',
         'Çalışanlar: kayıt bilgileriniz, izinleriniz, emanet sözleşmeleri, 30/60/90. gün görüşmeleri, nasihat kayıtları ve (yalnızca yetkili yöneticilerin görebildiği) ücret bilgisi. Amaç, iş ilişkisinin yürütülmesi ve yasal yükümlülüklerdir (KVKK md. 5/2-a, c, ç; GDPR md. 6/1-b, 6/1-c).',
         'Klavye, ekran, kamera, konum ya da “verimlilik puanı” gibi izleme verileri hiçbir zaman toplanmaz. Hiçbir başvuru yapay zekâ ile elenmez ya da sıralanmaz.',
       ],
@@ -2320,7 +2332,7 @@ const PRIVACY_EN: PrivacyText = {
     {
       heading: 'What data, and why',
       paragraphs: [
-        'Candidates: your name, email, optional phone and links, your “meet first” note, messages written to you, and the organization’s reviews of your application — so a person reviews your application and answers you in time (consent and steps before a contract; GDPR Art. 6(1)(a), 6(1)(b); KVKK art. 5).',
+        'Candidates: your name, email, optional phone and links, your “meet first” note, messages written to you, the organization’s reviews of your application, and any written offer to you (pay, start date, promises) with your answer — so a person reviews your application and answers you in time (consent and steps before a contract; GDPR Art. 6(1)(a), 6(1)(b); KVKK art. 5).',
         'Employees: your record, leave, covenants, 30/60/90-day check-ins, counsel records and pay (visible only to authorised administrators) — to run the employment relationship and meet legal duties (GDPR Art. 6(1)(b), 6(1)(c); KVKK art. 5).',
         'No keystroke, screen, camera, location or “productivity score” data is ever collected. No application is screened out or ranked by AI.',
       ],
@@ -2357,4 +2369,222 @@ const PRIVACY_EN: PrivacyText = {
 
 export function privacyText(lang: Lang): PrivacyText {
   return lang === 'en' ? PRIVACY_EN : PRIVACY_TR;
+}
+
+/** Written offers (WP-43): console, the candidate's offer page and the emails. */
+export interface OfferText {
+  heading: string;
+  make: string;
+  makeLede: string;
+  startDate: string;
+  employment: string;
+  employmentTypes: Record<string, string>;
+  monthly: string;
+  currency: string;
+  paymentDay: string;
+  expiresIn: string;
+  promises: string;
+  promisesHint: string;
+  send: string;
+  confirmSend: string;
+  statuses: Record<string, string>;
+  expiresOn: (date: string) => string;
+  withdraw: string;
+  withdrawNote: string;
+  confirmWithdraw: string;
+  openOfferExists: string;
+  pageTitle: (org: string) => string;
+  pageLede: (job: string) => string;
+  rows: {
+    job: string;
+    start: string;
+    employment: string;
+    pay: string;
+    paymentDay: string;
+    expires: string;
+  };
+  payLine: (amount: string) => string;
+  paymentDayLine: (day: number) => string;
+  promisesHeading: string;
+  accept: string;
+  confirmAccept: string;
+  decline: string;
+  declineNote: string;
+  accepted: string;
+  declined: string;
+  closed: string;
+  mailSubject: (org: string, job: string) => string;
+  mailBody: (job: string, expires: string) => string[];
+  mailOpen: string;
+  mailWithdrawnSubject: (org: string) => string;
+  mailWithdrawnBody: (job: string, note: string) => string[];
+  mailAnsweredSubject: (accepted: boolean, job: string) => string;
+  mailAnsweredBody: (accepted: boolean, job: string, note: string) => string[];
+  accepted_message: string;
+  declined_message: string;
+}
+
+const OFFER_TR: OfferText = {
+  heading: 'Teklif',
+  make: 'Yazılı teklif hazırla',
+  makeLede:
+    'Teklif yazılı olarak adaya gider; aday tamamını okuyup kendisi kabul ya da ret eder. Kabulde kaydı, ücret koşulları ve işe başlama görevleri kendiliğinden oluşur.',
+  startDate: 'İşe başlama tarihi',
+  employment: 'Çalışma şekli',
+  employmentTypes: {
+    full_time: 'Tam zamanlı',
+    part_time: 'Yarı zamanlı',
+    contractor: 'Sözleşmeli',
+    intern: 'Stajyer',
+  },
+  monthly: 'Aylık brüt ücret',
+  currency: 'Para birimi',
+  paymentDay: 'Ödeme günü (ayın)',
+  expiresIn: 'Yanıt süresi (gün, 3–30)',
+  promises: 'Kurumun sözleri',
+  promisesHint:
+    'Çalışma düzeni, destek, gelişim, izin… Yalnızca tutabileceğiniz sözleri yazın; bunlar teklifin parçasıdır.',
+  send: 'Teklifi gönder',
+  confirmSend:
+    'Teklif adaya gönderilsin mi? Gönderildikten sonra değiştirilemez; gerekirse geri çekip yenisini gönderirsiniz.',
+  statuses: {
+    sent: 'Yanıt bekleniyor',
+    accepted: 'Kabul edildi',
+    declined: 'Reddedildi',
+    withdrawn: 'Geri çekildi',
+    expired: 'Süresi doldu',
+  },
+  expiresOn: (date) => `Son yanıt günü: ${date}`,
+  withdraw: 'Teklifi geri çek',
+  withdrawNote: 'Adaya not (nedenini dürüstçe ve nazikçe)',
+  confirmWithdraw: 'Teklif geri çekilsin mi? Adaya e-postayla bildirilir.',
+  openOfferExists: 'Yanıt bekleyen bir teklif var; yenisi için önce onu geri çekin.',
+  pageTitle: (org) => `${org} — teklif`,
+  pageLede: (job) =>
+    `“${job}” için size yazılı teklifimiz. Lütfen tamamını okuyun; kararınız sizindir.`,
+  rows: {
+    job: 'Pozisyon',
+    start: 'İşe başlama',
+    employment: 'Çalışma şekli',
+    pay: 'Aylık brüt ücret',
+    paymentDay: 'Ödeme',
+    expires: 'Son yanıt günü',
+  },
+  payLine: (amount) => amount,
+  paymentDayLine: (day) => `Her ayın ${day}. günü`,
+  promisesHeading: 'Size sözlerimiz',
+  accept: 'Teklifi kabul ediyorum',
+  confirmAccept: 'Teklifi kabul ediyor musunuz? Kabulünüz kuruma iletilir ve kaydınız açılır.',
+  decline: 'Teşekkürler, kabul etmiyorum',
+  declineNote: 'İsterseniz kısa bir not (zorunlu değil)',
+  accepted:
+    'Teklifi kabul ettiniz. Hoş geldiniz; kurum sizinle işe başlama günü için iletişime geçecek.',
+  declined: 'Teklifi kabul etmediğinizi kuruma ilettik. Zaman ayırdığınız için teşekkür ederiz.',
+  closed: 'Bu teklif artık yanıtlanamıyor.',
+  mailSubject: (org, job) => `${org}: “${job}” için yazılı teklif`,
+  mailBody: (job, expires) => [
+    `“${job}” için size yazılı bir teklif hazırladık. Ücret, başlama tarihi ve size sözlerimiz aşağıdaki bağlantıda.`,
+    `Lütfen ${expires} tarihine kadar yanıtlayın. Bağlantı size özeldir; paylaşmayın.`,
+  ],
+  mailOpen: 'Teklifi oku',
+  mailWithdrawnSubject: (org) => `${org}: teklif geri çekildi`,
+  mailWithdrawnBody: (job, note) => [
+    `“${job}” için size gönderdiğimiz teklifi geri çektik. Bunu bildirmek bizim sorumluluğumuz.`,
+    ...(note ? [note] : []),
+  ],
+  mailAnsweredSubject: (accepted, job) =>
+    accepted ? `“${job}” teklifi kabul edildi` : `“${job}” teklifi kabul edilmedi`,
+  mailAnsweredBody: (accepted, job, note) => [
+    accepted
+      ? `“${job}” için gönderilen teklif kabul edildi. Kişinin kaydı, ücret koşulları ve işe başlama görevleri oluşturuldu.`
+      : `“${job}” için gönderilen teklif kabul edilmedi.`,
+    ...(note ? [`Adayın notu: ${note}`] : []),
+  ],
+  accepted_message: 'Teklif kabul edildi.',
+  declined_message: 'Yanıtınız iletildi.',
+};
+
+const OFFER_EN: OfferText = {
+  heading: 'Offer',
+  make: 'Prepare a written offer',
+  makeLede:
+    'The offer goes to the candidate in writing; they read all of it and accept or decline it themselves. On acceptance their record, pay terms and onboarding are created.',
+  startDate: 'Start date',
+  employment: 'Way of working',
+  employmentTypes: {
+    full_time: 'Full-time',
+    part_time: 'Part-time',
+    contractor: 'Contractor',
+    intern: 'Intern',
+  },
+  monthly: 'Monthly gross pay',
+  currency: 'Currency',
+  paymentDay: 'Payment day (of the month)',
+  expiresIn: 'Time to answer (days, 3–30)',
+  promises: 'What the organization promises',
+  promisesHint:
+    'Working hours, support, growth, leave… Write only promises you will keep; they are part of the offer.',
+  send: 'Send the offer',
+  confirmSend:
+    'Send the offer to the candidate? It can’t be changed once sent; if needed, withdraw it and send a new one.',
+  statuses: {
+    sent: 'Awaiting an answer',
+    accepted: 'Accepted',
+    declined: 'Declined',
+    withdrawn: 'Withdrawn',
+    expired: 'Expired',
+  },
+  expiresOn: (date) => `Answer by: ${date}`,
+  withdraw: 'Withdraw the offer',
+  withdrawNote: 'A note to the candidate (the reason, honestly and kindly)',
+  confirmWithdraw: 'Withdraw the offer? The candidate is told by email.',
+  openOfferExists: 'An offer awaits an answer; withdraw it before sending a new one.',
+  pageTitle: (org) => `${org} — offer`,
+  pageLede: (job) =>
+    `Our written offer to you for “${job}”. Please read all of it; the decision is yours.`,
+  rows: {
+    job: 'Role',
+    start: 'Start date',
+    employment: 'Way of working',
+    pay: 'Monthly gross pay',
+    paymentDay: 'Paid',
+    expires: 'Answer by',
+  },
+  payLine: (amount) => amount,
+  paymentDayLine: (day) => `On day ${day} of each month`,
+  promisesHeading: 'What we promise you',
+  accept: 'I accept the offer',
+  confirmAccept:
+    'Accept the offer? Your acceptance is sent to the organization and your record is opened.',
+  decline: 'Thank you, I decline',
+  declineNote: 'A short note if you like (optional)',
+  accepted:
+    'You accepted the offer. Welcome; the organization will be in touch about your first day.',
+  declined: 'We told the organization you declined. Thank you for your time.',
+  closed: 'This offer can no longer be answered.',
+  mailSubject: (org, job) => `${org}: a written offer for “${job}”`,
+  mailBody: (job, expires) => [
+    `We’ve prepared a written offer for you for “${job}”. The pay, the start date and what we promise you are at the link below.`,
+    `Please answer by ${expires}. The link is yours alone; please don’t share it.`,
+  ],
+  mailOpen: 'Read the offer',
+  mailWithdrawnSubject: (org) => `${org}: offer withdrawn`,
+  mailWithdrawnBody: (job, note) => [
+    `We have withdrawn the offer we sent you for “${job}”. Telling you is our responsibility.`,
+    ...(note ? [note] : []),
+  ],
+  mailAnsweredSubject: (accepted, job) =>
+    accepted ? `The offer for “${job}” was accepted` : `The offer for “${job}” was declined`,
+  mailAnsweredBody: (accepted, job, note) => [
+    accepted
+      ? `The offer sent for “${job}” was accepted. The person’s record, pay terms and onboarding were created.`
+      : `The offer sent for “${job}” was declined.`,
+    ...(note ? [`The candidate’s note: ${note}`] : []),
+  ],
+  accepted_message: 'The offer was accepted.',
+  declined_message: 'Your answer was sent.',
+};
+
+export function offerText(lang: Lang): OfferText {
+  return lang === 'en' ? OFFER_EN : OFFER_TR;
 }

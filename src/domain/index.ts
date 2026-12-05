@@ -5,6 +5,7 @@ export * from './firasah';
 export * from './holidays';
 export * from './ics';
 export * from './offboarding';
+export * from './offers';
 export * from './payroll';
 export * from './people';
 export * from './people-import';

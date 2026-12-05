@@ -9,6 +9,7 @@ const FONT = Uint8Array.from(atob(READEX_PRO_WOFF2_B64), (ch) => ch.charCodeAt(0
 import { aiRoutes } from './routes/ai';
 import { appUiRoutes } from './routes/app-ui';
 import { calendarRoutes } from './routes/calendar';
+import { offerRoutes } from './routes/offers';
 import { homeRoutes } from './routes/home';
 import { jobRoutes } from './routes/jobs';
 import { leaveRoutes } from './routes/leave';
@@ -49,6 +50,7 @@ app.route('/', appUiRoutes);
 app.route('/', publicRoutes);
 app.route('/', calendarRoutes);
 app.route('/', aiRoutes);
+app.route('/', offerRoutes);
 app.route('/', jobRoutes);
 app.route('/', meRoutes);
 app.route('/', peopleRoutes);

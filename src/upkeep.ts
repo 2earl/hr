@@ -33,11 +33,19 @@ export async function runDailyUpkeep(env: Env, now: number): Promise<{ purged: n
       env.DB.prepare(
         `DELETE FROM firasah_touchpoints WHERE org_id = ? AND candidate_id IN (${old})`,
       ).bind(org.id, org.id, cutoff),
+      env.DB.prepare(`DELETE FROM offers WHERE org_id = ? AND candidate_id IN (${old})`).bind(
+        org.id,
+        org.id,
+        cutoff,
+      ),
+      env.DB.prepare(
+        `DELETE FROM candidate_interviewers WHERE org_id = ? AND candidate_id IN (${old})`,
+      ).bind(org.id, org.id, cutoff),
       env.DB.prepare(
         "DELETE FROM candidates WHERE org_id = ? AND stage = 'archived' AND updated_at < ?",
       ).bind(org.id, cutoff),
     ]);
-    const count = results[3]?.meta.changes ?? 0;
+    const count = results[results.length - 1]?.meta.changes ?? 0;
     if (count > 0) {
       purged += count;
       await appendAudit(env.DB, {
@@ -60,6 +68,10 @@ export async function runDailyUpkeep(env: Env, now: number): Promise<{ purged: n
     ).bind(today),
     env.DB.prepare(
       "UPDATE people SET status = 'terminated', updated_at = ? WHERE status = 'offboarding' AND end_date < ?",
+    ).bind(now, today),
+    // Offers not answered in time close; the candidate's link then says so.
+    env.DB.prepare(
+      "UPDATE offers SET status = 'expired', updated_at = ? WHERE status = 'sent' AND expires_on < ?",
     ).bind(now, today),
     env.DB.prepare('DELETE FROM console_sessions WHERE expires_at < ?').bind(now),
     env.DB.prepare('DELETE FROM rate_limits WHERE reset_at < ?').bind(now),

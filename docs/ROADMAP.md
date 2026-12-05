@@ -138,3 +138,7 @@ hr.2earl.com was a sign-in card; the careers page had no form; the console could
 ## Phase 13: Fair Interviews (2026-12-05)
 
 - **WP-42: Structured, Independent Interviews** (`done`) — each opening lists up to eight job-related criteria; candidates get named interviewers (told by email, without the candidate's name); a review rates the criteria on a four-step evidence scale; an interviewer sees the others' reviews only after writing their own, in the console and through the API; the spread per criterion is shown, never one total for the person; unwritten reviews join the morning email.
+
+## Phase 14: Written Offers (2026-12-05)
+
+- **WP-43: Written Offers** (`done`) — an organization admin (strong sign-in) sends a written offer: start date, way of working, monthly gross pay and payment day, what the organization promises, and 3–30 days to answer. The candidate reads it on a private link (`/offers/<secret>`, hash only) and accepts or declines (with an optional note) themselves; accepting creates the person, their pay terms from the start date and onboarding in one step. Offers can be withdrawn with a note and expire daily; the person who sent it is told of the answer; pay is shown to admins only and never written to the audit log.

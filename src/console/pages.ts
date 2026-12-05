@@ -22,10 +22,12 @@ import {
   renderCandidateTemplate,
 } from '../domain/stewardship';
 import { buildPromiseReport, type Ratio } from '../domain/promise-report';
+import { formatMoney } from '../domain/offers';
 import { mayReadOthersReviews, parseCriteria, ratingSpread } from '../domain/scorecard';
 import { dueCheckins, milestoneDueDates } from '../domain/trust-ledger';
 import type { CandidateStage } from '../domain/types';
 import type { ConsoleText, Dictionary, Lang, PeopleOpsText, WorkspaceText } from '../i18n';
+import { offerText } from '../i18n';
 import { aiHelper, apiForm, dateText, day, input, select, selectWith, textarea } from './forms';
 import { pageHead, panel, type Row, rows, sectionHref, stats, status, type Stat } from './layout';
 
@@ -749,7 +751,7 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
   if (!raw) return null;
   const cand = blindName(raw, raw.blind_review === 1);
   const criteria = parseCriteria(raw.criteria_json);
-  const [msgs, fbs, tps, ivs, team] = await db.batch([
+  const [msgs, fbs, tps, ivs, team, offs] = await db.batch([
     db
       .prepare(
         'SELECT kind, subject, body, sent_at FROM candidate_messages WHERE org_id = ? AND candidate_id = ? ORDER BY sent_at DESC',
@@ -780,6 +782,12 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
         "SELECT id, full_name FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name LIMIT 500",
       )
       .bind(org.id),
+    db
+      .prepare(
+        `SELECT id, status, expires_on, start_date, currency, monthly_amount_minor, employment_type, sent_at
+         FROM offers WHERE org_id = ? AND candidate_id = ? ORDER BY sent_at DESC`,
+      )
+      .bind(org.id, raw.id),
   ]);
   const messages = (msgs?.results ?? []) as {
     kind: string;
@@ -1000,6 +1008,76 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
           },
         )}</details>`
       : '';
+  // Written offers (WP-43): pay is shown to organization admins only.
+  const ot = offerText(lang);
+  const admin = can.has('hr:org.admin');
+  const offers = (offs?.results ?? []) as {
+    id: string;
+    status: string;
+    expires_on: string;
+    start_date: string;
+    currency: string;
+    monthly_amount_minor: number;
+    employment_type: string;
+    sent_at: number;
+  }[];
+  const todayIso = today(ctx);
+  const openOffer = offers.find((o) => o.status === 'sent' && o.expires_on >= todayIso);
+  const offerList = offers
+    .map((o) => {
+      const shown = o.status === 'sent' && o.expires_on < todayIso ? 'expired' : o.status;
+      return `<div class="notice" style="margin-bottom:0.5rem"><strong>${escHtml(ot.statuses[shown] ?? shown)}</strong> · <span class="muted">${day(o.sent_at)}${
+        admin
+          ? ` · ${escHtml(formatMoney(o.monthly_amount_minor, o.currency, lang))} · ${escHtml(ot.employmentTypes[o.employment_type] ?? o.employment_type)} · ${escHtml(ot.rows.start)}: ${escHtml(dateText(lang, o.start_date))}`
+          : ''
+      }${shown === 'sent' ? ` · ${escHtml(ot.expiresOn(dateText(lang, o.expires_on)))}` : ''}</span>${
+        admin && shown === 'sent'
+          ? `<details><summary>${escHtml(ot.withdraw)}</summary>${apiForm({
+              api: `/v1/orgs/${encodeURIComponent(org.id)}/offers/${encodeURIComponent(o.id)}/withdraw`,
+              submit: ot.withdraw,
+              error: text.saveFailed,
+              quiet: true,
+              confirm: ot.confirmWithdraw,
+              inner: `<label class="field"><span>${escHtml(ot.withdrawNote)}</span><textarea name="note" rows="2" maxlength="2000"></textarea></label>`,
+            })}</details>`
+          : ''
+      }</div>`;
+    })
+    .join('');
+  const offerForm =
+    admin && !openOffer && (raw.stage === 'interview' || raw.stage === 'offer')
+      ? `<details${offers.length ? '' : ''}><summary>${escHtml(ot.make)}</summary><p class="muted">${escHtml(ot.makeLede)}</p>${apiForm(
+          {
+            api: `${api}/offers`,
+            submit: ot.send,
+            error: text.saveFailed,
+            confirm: ot.confirmSend,
+            number: 'monthly_amount,payment_day,expires_in_days',
+            inner: `<div class="row">${input('start_date', ot.startDate, 'date', `required min="${todayIso}"`)}${select(
+              'employment_type',
+              ot.employment,
+              Object.entries(ot.employmentTypes),
+            )}</div>
+          <div class="row">${input('monthly_amount', ot.monthly, 'number', 'required min="1" step="0.01"')}${select(
+            'currency',
+            ot.currency,
+            [
+              ['TRY', 'TRY'],
+              ['EUR', 'EUR'],
+              ['USD', 'USD'],
+              ['GBP', 'GBP'],
+            ],
+          )}</div>
+          <div class="row">${input('payment_day', ot.paymentDay, 'number', 'required min="1" max="28" value="1"')}${input('expires_in_days', ot.expiresIn, 'number', 'required min="3" max="30" value="7"')}</div>
+          <label class="field"><span>${escHtml(ot.promises)}</span><textarea name="promises" rows="4" maxlength="3000"></textarea><small class="muted">${escHtml(ot.promisesHint)}</small></label>`,
+          },
+        )}</details>`
+      : '';
+  const offersPanel =
+    offers.length || offerForm
+      ? panel(ot.heading, `${offerList}${offerForm}`, { count: offers.length })
+      : '';
+
   const hiddenNote =
     !othersVisible && reviews.length > visibleReviews.length
       ? `<p class="notice">${escHtml(ws.reviewsHidden(reviews.length - visibleReviews.length))}</p>`
@@ -1124,7 +1202,7 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
 
   return `<p><a href="${sectionHref('jobs', lang, `&job=${encodeURIComponent(raw.job_id)}`)}">← ${escHtml(raw.job_title)}</a></p>
     ${pageHead(cand.full_name, ws.statusPageNote)}
-    <div class="split"><div>${application}${thread}${interviewersPanel}${reviewsPanel}${mirror}${touchPanel}</div><aside>${aside}</aside></div>`;
+    <div class="split"><div>${application}${thread}${interviewersPanel}${reviewsPanel}${offersPanel}${mirror}${touchPanel}</div><aside>${aside}</aside></div>`;
 }
 
 // ---------------------------------------------------------------------------------------------
