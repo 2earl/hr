@@ -37,25 +37,32 @@ jobs:
           terraform_wrapper: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck && pnpm test
-      - name: Read Terraform outputs
+      # The D1 database ID, asked of Cloudflare itself (the deploy needs Cloudflare anyway).
+      # Terraform Cloud was the only source until 2026-12-05, when app.terraform.io stopped
+      # answering for longer than any retry and every deploy failed; it is now the fallback.
+      - name: Find the D1 database
         id: tf
-        working-directory: infra
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
           TF_IN_AUTOMATION: '1'
-        # Terraform Cloud is sometimes unreachable for a minute (2026-12-05: the discovery
-        # document timed out and the deploy failed). Try again with a growing pause first.
         run: |
-          for attempt in 1 2 3 4 5; do
-            if terraform init -input=false >/dev/null && id=$(terraform output -raw d1_database_id); then
-              echo "d1_id=$id" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "Terraform Cloud not reachable (attempt $attempt of 5); trying again in $((attempt * 20))s."
-            sleep $((attempt * 20))
-          done
-          echo "::error::Terraform Cloud stayed unreachable; the D1 database ID could not be read."
-          exit 1
+          uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          id=$(pnpm exec wrangler d1 list --json 2>/dev/null | node -e '
+            let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+              try { const db = JSON.parse(s).find((d) => d.name === "hr"); process.stdout.write(db ? db.uuid : ""); }
+              catch { process.stdout.write(""); }
+            });') || id=""
+          if ! [[ "$id" =~ $uuid_re ]]; then
+            echo "Cloudflare didn't name the D1 database; asking Terraform Cloud."
+            id=$(cd infra && terraform init -input=false >/dev/null && terraform output -raw d1_database_id) || id=""
+          fi
+          if ! [[ "$id" =~ $uuid_re ]]; then
+            echo "::error::The D1 database ID could be read neither from Cloudflare nor from Terraform Cloud."
+            exit 1
+          fi
+          echo "d1_id=$id" >> "$GITHUB_OUTPUT"
       - name: Prepare wrangler.jsonc
         env:
           D1_ID: ${{ steps.tf.outputs.d1_id }}
