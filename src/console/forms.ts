@@ -25,6 +25,10 @@ export interface FormSpec {
   reveal?: string;
   /** With `reveal`: text of a webcal:// link to the same address. */
   revealOpen?: string;
+  /** IDs of fields elsewhere on the page sent along (`data-include`). */
+  include?: string[];
+  /** ID of the field that receives an AI draft (`data-fill`). */
+  fill?: string;
 }
 
 /** A `<form data-api>` handled by `/assets/forms.js`. */
@@ -41,6 +45,8 @@ export function apiForm(f: FormSpec): string {
     f.success ? `data-success="${escHtml(f.success)}"` : '',
     f.reveal ? `data-reveal="${escHtml(f.reveal)}"` : '',
     f.revealOpen ? `data-reveal-open="${escHtml(f.revealOpen)}"` : '',
+    f.include?.length ? `data-include="${escHtml(f.include.join(' '))}"` : '',
+    f.fill ? `data-fill="${escHtml(f.fill)}"` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -101,4 +107,42 @@ export function dateText(lang: Lang, v: number | string | null | undefined): str
     year: 'numeric',
     timeZone: 'UTC',
   }).format(d);
+}
+
+/**
+ * An AI helper: a small form whose draft lands in `target` (an existing field) or, without one,
+ * in a read-only box under it. Always labelled as AI and always editable before use.
+ */
+export function aiHelper(h: {
+  id: string;
+  title: string;
+  lede: string;
+  badge: string;
+  resultLabel: string;
+  api: string;
+  submit: string;
+  error: string;
+  inner?: string;
+  include?: string[];
+  extra?: Record<string, string | boolean | number>;
+  target?: string;
+  open?: boolean;
+}): string {
+  const out = h.target ?? `${h.id}-out`;
+  const box = h.target
+    ? ''
+    : `<div data-fill-box hidden><label class="field"><span>${escHtml(h.resultLabel)}</span><textarea id="${escHtml(out)}" rows="12"></textarea></label></div>`;
+  return `<details class="ai-help"${h.open ? ' open' : ''}><summary><span class="ai-mark" aria-hidden="true">✦</span> ${escHtml(h.title)}</summary>
+    <p class="muted">${escHtml(h.lede)} <span class="badge">${escHtml(h.badge)}</span></p>${apiForm(
+      {
+        api: h.api,
+        submit: h.submit,
+        error: h.error,
+        quiet: true,
+        fill: out,
+        ...(h.inner ? { inner: h.inner } : {}),
+        ...(h.include ? { include: h.include } : {}),
+        ...(h.extra ? { extra: h.extra } : {}),
+      },
+    )}${box}</details>`;
 }

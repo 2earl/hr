@@ -25,7 +25,7 @@ import { buildPromiseReport, type Ratio } from '../domain/promise-report';
 import { dueCheckins, milestoneDueDates } from '../domain/trust-ledger';
 import type { CandidateStage } from '../domain/types';
 import type { ConsoleText, Dictionary, Lang, PeopleOpsText, WorkspaceText } from '../i18n';
-import { apiForm, dateText, day, input, select, selectWith, textarea } from './forms';
+import { aiHelper, apiForm, dateText, day, input, select, selectWith, textarea } from './forms';
 import { pageHead, panel, type Row, rows, sectionHref, stats, status, type Stat } from './layout';
 
 /** What every console page knows: who is asking, in which organization, in which language. */
@@ -43,6 +43,10 @@ export interface PageCtx {
   now: number;
   /** A strong (AAL2) sign-in within 12 hours. */
   strong: boolean;
+  /** Hikmat Assist is on for the organization and the service has a key. */
+  ai: boolean;
+  /** The service has an AI key (whether or not the organization turned AI on). */
+  aiKey: boolean;
 }
 
 const today = (ctx: PageCtx) => new Date(ctx.now * 1000).toISOString().slice(0, 10);
@@ -309,6 +313,25 @@ export async function renderToday(ctx: PageCtx): Promise<{ html: string; waiting
     <div class="split">
       <div>${panel(ws.waitingForYou, rows(items.slice(0, 30), ws.nothingWaiting), { count: items.length, flush: true, current: items.length > 0 })}</div>
       <aside>
+        ${
+          ctx.ai && myId
+            ? panel(
+                ws.ai.askTitle,
+                aiHelper({
+                  id: 'ask-hr',
+                  title: ws.ai.askTitle,
+                  lede: ws.ai.askLede,
+                  badge: ws.ai.badge,
+                  resultLabel: ws.ai.result,
+                  api: `/v1/orgs/${encodeURIComponent(org.id)}/me/ask`,
+                  submit: ws.ai.askSubmit,
+                  error: ctx.text.saveFailed,
+                  inner: `<label class="field"><span>${escHtml(ws.ai.askInput)}</span><textarea name="question" rows="2" required minlength="3" maxlength="1000"></textarea></label>`,
+                  open: true,
+                }),
+              )
+            : ''
+        }
         ${can.has('hr:leave.read') ? panel(ws.awayToday, away.length ? `<ul class="rows">${away.map((n) => `<li><span class="ico" aria-hidden="true">${escHtml(n.slice(0, 1))}</span><div class="what">${escHtml(n)}</div></li>`).join('')}</ul>` : `<div class="panel-body"><p class="muted">${escHtml(ws.nobodyAway)}</p></div>`, { flush: true, count: away.length }) : ''}
         ${
           joiners.length && can.has('hr:people.read')
@@ -465,8 +488,8 @@ export async function renderHiring(ctx: PageCtx): Promise<string> {
           api: `${api}/jobs`,
           submit: text.createJob,
           error: text.saveFailed,
-          inner: `${input('title', text.jobTitle, 'text', 'required minlength="2" maxlength="140"')}
-          <div class="row">${input('department', text.department, 'text', 'required minlength="2" maxlength="80"')}${input('location', text.location, 'text', 'required minlength="2" maxlength="120"')}</div>
+          inner: `${input('title', text.jobTitle, 'text', 'id="new-job-title" required minlength="2" maxlength="140"')}
+          <div class="row">${input('department', text.department, 'text', 'id="new-job-department" required minlength="2" maxlength="80"')}${input('location', text.location, 'text', 'id="new-job-location" required minlength="2" maxlength="120"')}</div>
           <div class="row">${select(
             'employment_type',
             text.employmentType,
@@ -476,11 +499,11 @@ export async function renderHiring(ctx: PageCtx): Promise<string> {
             text.remotePolicy,
             REMOTE_POLICIES.map((k) => [k, w[k] ?? k]),
           )}</div>
-          <label class="field"><span>${escHtml(text.description)}</span><textarea name="description" required minlength="10" maxlength="20000" rows="6"></textarea></label>
+          <label class="field"><span>${escHtml(text.description)}</span><textarea id="new-job-description" name="description" required minlength="10" maxlength="20000" rows="6"></textarea></label>
           <label class="field"><span>${escHtml(text.requirements)}</span><textarea name="requirements" maxlength="10000" rows="4"></textarea></label>
           ${selectWith('values_prompt', text.meetFirstPrompt, prompts, '')}`,
         },
-      )}</div></details>`
+      )}${postingHelpers(ctx, 'new-job')}</div></details>`
     : '';
 
   const list = jobs.results.length
@@ -565,11 +588,27 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
           method: 'PATCH',
           submit: text.save,
           error: text.saveFailed,
-          inner: `${input('title', text.jobTitle, 'text', `required minlength="2" maxlength="140" value="${escHtml(job.title)}"`)}
-          <label class="field"><span>${escHtml(text.description)}</span><textarea name="description" required minlength="10" maxlength="20000" rows="8">${escHtml(job.description)}</textarea></label>
+          inner: `${input('title', text.jobTitle, 'text', `id="edit-job-title" required minlength="2" maxlength="140" value="${escHtml(job.title)}"`)}
+          <label class="field"><span>${escHtml(text.description)}</span><textarea id="edit-job-description" name="description" required minlength="10" maxlength="20000" rows="8">${escHtml(job.description)}</textarea></label>
           <label class="check"><input type="checkbox" name="blind_review"${job.blind_review ? ' checked' : ''} /> <span>${escHtml(ws.blindReview)}</span></label>`,
         },
-      )}</div></details>`
+      )}${postingHelpers(ctx, 'edit-job')}</div></details>`
+    : '';
+  const kit = ctx.ai
+    ? panel(
+        ws.ai.kitTitle,
+        aiHelper({
+          id: `kit-${job.id}`,
+          title: ws.ai.kitTitle,
+          lede: ws.ai.kitLede,
+          badge: ws.ai.badge,
+          resultLabel: ws.ai.result,
+          api: `/v1/orgs/${encodeURIComponent(org.id)}/ai/jobs/${encodeURIComponent(job.id)}/interview-kit`,
+          submit: ws.ai.kitSubmit,
+          error: text.saveFailed,
+          extra: { lang },
+        }),
+      )
     : '';
   const cands = await db
     .prepare(
@@ -603,7 +642,72 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
     ${pageHead(job.title, ws.statusPageNote, status(lbl(ctx, job.status), job.status === 'published' ? 'good' : 'wait'))}
     ${edit}
     <div class="board">${columns}</div>
-    ${archived ? `<p class="muted">${escHtml(lbl(ctx, 'archived'))}: ${archived}</p>` : ''}`;
+    ${archived ? `<p class="muted">${escHtml(lbl(ctx, 'archived'))}: ${archived}</p>` : ''}
+    ${kit}`;
+}
+
+/** Turning Hikmat Assist on or off, with what leaves and what never does. */
+async function renderAiSettings(ctx: PageCtx, stepUpCard: string): Promise<string> {
+  const { db, org, ws, text } = ctx;
+  const month = today(ctx).slice(0, 7);
+  const [orgRes, useRes] = await db.batch([
+    db.prepare('SELECT ai_enabled FROM orgs WHERE id = ?').bind(org.id),
+    db
+      .prepare('SELECT COALESCE(SUM(count), 0) AS n FROM ai_usage WHERE org_id = ? AND month = ?')
+      .bind(org.id, month),
+  ]);
+  const enabled = (orgRes?.results[0] as { ai_enabled?: number } | undefined)?.ai_enabled === 1;
+  const used = (useRes?.results[0] as { n?: number } | undefined)?.n ?? 0;
+  const toggle = ctx.strong
+    ? apiForm({
+        api: `/v1/orgs/${encodeURIComponent(org.id)}/ai/settings`,
+        submit: enabled ? ws.ai.turnOff : ws.ai.turnOn,
+        error: text.saveFailed,
+        extra: { enabled: !enabled },
+        quiet: enabled,
+        ...(enabled ? {} : { confirm: ws.ai.confirmOn }),
+      })
+    : stepUpCard;
+  return panel(
+    ws.ai.settingsTitle,
+    `<p>${status(enabled ? ws.ai.on : ws.ai.off, enabled ? 'good' : undefined)} <span class="muted">${escHtml(ws.ai.usage(used))}</span></p>
+     <p class="muted">${escHtml(ws.ai.settingsLede)}</p>
+     <p><strong>${escHtml(ws.ai.settingsNever)}</strong></p>
+     ${ctx.aiKey ? '' : `<p class="muted">${escHtml(ws.ai.notConfigured)}</p>`}
+     ${toggle}`,
+  );
+}
+
+/** AI help beside a posting form whose fields carry `prefix`-title, -department, -location, -description. */
+function postingHelpers(ctx: PageCtx, prefix: string): string {
+  if (!ctx.ai) return '';
+  const { ws, org, text, lang } = ctx;
+  const api = `/v1/orgs/${encodeURIComponent(org.id)}/ai`;
+  return `<div class="ai-row">${aiHelper({
+    id: `${prefix}-ad`,
+    title: ws.ai.jobAdTitle,
+    lede: ws.ai.jobAdLede,
+    badge: ws.ai.badge,
+    resultLabel: ws.ai.result,
+    api: `${api}/job-ad`,
+    submit: ws.ai.jobAdSubmit,
+    error: text.saveFailed,
+    include: [`${prefix}-title`, `${prefix}-department`, `${prefix}-location`],
+    extra: { lang },
+    target: `${prefix}-description`,
+    inner: `<label class="field"><span>${escHtml(ws.ai.jobAdNotes)}</span><textarea name="notes" rows="3" maxlength="6000"></textarea></label>`,
+  })}${aiHelper({
+    id: `${prefix}-inclusive`,
+    title: ws.ai.inclusiveTitle,
+    lede: ws.ai.inclusiveLede,
+    badge: ws.ai.badge,
+    resultLabel: ws.ai.result,
+    api: `${api}/inclusive-check`,
+    submit: ws.ai.inclusiveSubmit,
+    error: text.saveFailed,
+    include: [`${prefix}-description`],
+    extra: { lang },
+  })}</div>`;
 }
 
 /** One candidate: the application, what was written to them, reviews, notes and the decision. */
@@ -696,9 +800,25 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
                  submit: `${ws.sendReply}: ${text.messageKinds[k] ?? k}`,
                  error: text.saveFailed,
                  quiet: true,
-                 inner: textarea('note', ws.personalNote, 2),
+                 inner: `<label class="field"><span>${escHtml(ws.personalNote)}</span><textarea id="note-${k}" name="note" rows="3" maxlength="3000"></textarea></label>`,
                  ...(k === 'dignified_closure' ? { confirm: ops.confirmClosure } : {}),
-               })}</details>`;
+               })}${
+                 ctx.ai
+                   ? aiHelper({
+                       id: `note-ai-${k}`,
+                       title: ws.ai.noteTitle,
+                       lede: ws.ai.noteLede,
+                       badge: ws.ai.badge,
+                       resultLabel: ws.ai.result,
+                       api: `/v1/orgs/${encodeURIComponent(org.id)}/ai/candidates/${encodeURIComponent(raw.id)}/note`,
+                       submit: ws.ai.noteSubmit,
+                       error: text.saveFailed,
+                       extra: { kind: k, lang },
+                       target: `note-${k}`,
+                       inner: `<label class="field"><span>${escHtml(ws.ai.noteInput)}</span><textarea name="notes" rows="2" maxlength="2000"></textarea></label>`,
+                     })
+                   : ''
+               }</details>`;
              },
            ).join('')}`
          : ''
@@ -1096,6 +1216,7 @@ export async function renderSettings(ctx: PageCtx, stepUpCard: string): Promise<
         )
       : stepUpCard
     : '';
+  const aiPanel = can.has('hr:org.admin') ? await renderAiSettings(ctx, stepUpCard) : '';
   const approver = can.has('hr:leave.approve');
   const policies = (polRes?.results ?? []) as {
     name: string;
@@ -1153,7 +1274,7 @@ export async function renderSettings(ctx: PageCtx, stepUpCard: string): Promise<
      }`,
     { count: hols.length },
   );
-  return `${pageHead(ws.nav.settings, ws.settingsLede)}${orgSettings}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));align-items:start">${policyPanel}${holidayPanel}</div>`;
+  return `${pageHead(ws.nav.settings, ws.settingsLede)}${orgSettings}${aiPanel}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));align-items:start">${policyPanel}${holidayPanel}</div>`;
 }
 
 // ---------------------------------------------------------------------------------------------

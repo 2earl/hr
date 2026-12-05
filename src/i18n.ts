@@ -1092,6 +1092,44 @@ export function statusText(lang: Lang): StatusText {
   return lang === 'en' ? STATUS_EN : STATUS_TR;
 }
 
+/** Hikmat Assist: AI drafting (docs/AI.md). */
+export interface AiText {
+  badge: string;
+  jobAdTitle: string;
+  jobAdLede: string;
+  jobAdNotes: string;
+  jobAdSubmit: string;
+  inclusiveTitle: string;
+  inclusiveLede: string;
+  inclusiveSubmit: string;
+  kitTitle: string;
+  kitLede: string;
+  kitSubmit: string;
+  noteTitle: string;
+  noteLede: string;
+  noteInput: string;
+  noteSubmit: string;
+  askTitle: string;
+  askLede: string;
+  askInput: string;
+  askSubmit: string;
+  toneTitle: string;
+  toneLede: string;
+  toneInput: string;
+  toneSubmit: string;
+  result: string;
+  settingsTitle: string;
+  settingsLede: string;
+  settingsNever: string;
+  on: string;
+  off: string;
+  turnOn: string;
+  turnOff: string;
+  confirmOn: string;
+  notConfigured: string;
+  usage: (n: number) => string;
+}
+
 /** The private calendar link (WP-29). */
 export interface CalendarText {
   heading: string;
@@ -1215,6 +1253,7 @@ export interface WorkspaceText {
   auditCols: { date: string; action: string; target: string; actor: string };
   report: ReportText;
   calendar: CalendarText;
+  ai: AiText;
   roles: Record<string, string>;
   hrOn: string;
   hrOff: string;
@@ -1352,6 +1391,51 @@ const WORKSPACE_TR: WorkspaceText = {
     nothingToKeep: 'Bu dönemde tutulacak söz yok',
     howCounted:
       'Nasıl sayılır: süresi dolmamış sözler henüz sayılmaz; süresi dolan ama tutulmayan söz, tutulmamış sayılır.',
+  },
+  ai: {
+    badge: 'Yapay zekâ taslağı',
+    jobAdTitle: 'Yapay zekâyla ilan taslağı',
+    jobAdLede:
+      'Pozisyon adı, birim ve yer formdan alınır. Ekip için önemli olanları yazın; taslak “Açıklama” alanına gelir, siz düzeltirsiniz.',
+    jobAdNotes: 'Ekibin notları (işin özü, beklentiler, sunduklarınız)',
+    jobAdSubmit: 'Taslak yaz',
+    inclusiveTitle: 'Kapsayıcı dil kontrolü',
+    inclusiveLede:
+      'İlandaki, insanları haksız yere uzaklaştırabilecek ifadeleri (cinsiyet, yaş, gereksiz şartlar) ve daha adil karşılıklarını gösterir.',
+    inclusiveSubmit: 'İlanı kontrol et',
+    kitTitle: 'Mülakat rehberi',
+    kitLede:
+      'Her adaya aynı, işle ilgili sorular ve yazılı ölçütler. Değerlendirme ve karar yine görüşenlerde.',
+    kitSubmit: 'Rehber hazırla',
+    noteTitle: 'Notu yapay zekâyla yaz',
+    noteLede:
+      'Ne söylemek istediğinizi kısaca yazın. Adayın adı, iletişim bilgileri ve başvurusu gönderilmez.',
+    noteInput: 'Söylemek istedikleriniz',
+    noteSubmit: 'Not taslağı yaz',
+    askTitle: 'İK’ya sor',
+    askLede:
+      'İzin türleri, tatiller, kendi bakiyeniz ve bu sayfaların kullanımı hakkında sorun. Başkasının kaydı kullanılmaz; cevaplar yapay zekâyla hazırlanır, emin olmadığınız konuda yöneticinize danışın.',
+    askInput: 'Sorunuz',
+    askSubmit: 'Sor',
+    toneTitle: 'Nasihati güzelleştir',
+    toneLede:
+      'Taslağınızı daha belirgin, nazik ve etiketsiz hâle getirir; anlam sizin kalır. Kişinin adı gönderilmez; başka isim yazmayın.',
+    toneInput: 'Taslağınız',
+    toneSubmit: 'Yeniden yaz',
+    result: 'Öneri (düzenleyebilirsiniz)',
+    settingsTitle: 'Yapay zekâ yardımı',
+    settingsLede:
+      'Açıkken ilan taslağı, kapsayıcı dil kontrolü, mülakat rehberi, adaya not taslağı, “İK’ya sor” ve nasihat yardımı kullanılabilir. O işe yazılan metin; e-posta, telefon, bağlantı, IBAN ve ilgili kişinin adı çıkarılarak Anthropic’in Claude hizmetine gönderilir ve ABD’de işlenir. Anthropic bu verileri model eğitiminde kullanmaz. Burada yalnızca kullanım sayıları tutulur.',
+    settingsNever:
+      'Yapay zekâ hiçbir adayı elemez, sıralamaz ya da puanlamaz; başvurular, mülakat notları ve güven kayıtları ona gönderilmez. Her taslağı bir insan okur, düzeltir ve gönderir.',
+    on: 'Açık',
+    off: 'Kapalı',
+    turnOn: 'Yapay zekâ yardımını aç',
+    turnOff: 'Kapat',
+    confirmOn:
+      'Yapay zekâ yardımı açılsın mı? Yazılan metinler kişisel bilgiler çıkarılarak ABD’de işlenecek.',
+    notConfigured: 'Hizmet anahtarı henüz tanımlı değil; açık olsa da yardım çalışmaz.',
+    usage: (n) => `Bu ay ${n.toLocaleString('tr-TR')} istek`,
   },
   calendar: {
     heading: 'Takviminize ekleyin',
@@ -1531,6 +1615,51 @@ const WORKSPACE_EN: WorkspaceText = {
     howCounted:
       'How it counts: promises not yet due are left out; a promise past due and not kept counts as missed.',
   },
+  ai: {
+    badge: 'AI draft',
+    jobAdTitle: 'Draft the posting with AI',
+    jobAdLede:
+      'The role, team and location come from the form. Write what matters to the team; the draft lands in “Description” for you to edit.',
+    jobAdNotes: 'Team notes (the heart of the work, expectations, what you offer)',
+    jobAdSubmit: 'Write a draft',
+    inclusiveTitle: 'Inclusive language check',
+    inclusiveLede:
+      'Shows wording that may turn people away unfairly (gender, age, needless demands) and fairer alternatives.',
+    inclusiveSubmit: 'Check the posting',
+    kitTitle: 'Interview guide',
+    kitLede:
+      'The same job-related questions and written criteria for every candidate. Judging and deciding stay with the interviewers.',
+    kitSubmit: 'Prepare a guide',
+    noteTitle: 'Write the note with AI',
+    noteLede:
+      'Say briefly what you want to tell them. The candidate’s name, contact details and application are not sent.',
+    noteInput: 'What you want to say',
+    noteSubmit: 'Draft the note',
+    askTitle: 'Ask HR',
+    askLede:
+      'Ask about leave types, holidays, your own balance and how these pages work. Nobody else’s record is used; answers are written by AI, so check with your manager when it matters.',
+    askInput: 'Your question',
+    askSubmit: 'Ask',
+    toneTitle: 'Improve the counsel',
+    toneLede:
+      'Makes your draft more specific, kind and free of labels; the meaning stays yours. The person’s name is not sent; don’t write other names.',
+    toneInput: 'Your draft',
+    toneSubmit: 'Rewrite',
+    result: 'Suggestion (you can edit it)',
+    settingsTitle: 'AI help',
+    settingsLede:
+      'When on, posting drafts, the inclusive language check, interview guides, candidate note drafts, “Ask HR” and counsel help are available. The text written for the task is sent to Anthropic’s Claude service with emails, phone numbers, links, IBANs and the person’s name removed, and is processed in the USA. Anthropic does not use it to train models. Only counts of use are kept here.',
+    settingsNever:
+      'AI never rejects, ranks or scores a candidate; applications, interview notes and trust records are never sent to it. A person reads, edits and sends every draft.',
+    on: 'On',
+    off: 'Off',
+    turnOn: 'Turn AI help on',
+    turnOff: 'Turn off',
+    confirmOn:
+      'Turn AI help on? Text written for it will be processed in the USA with personal details removed.',
+    notConfigured: 'The service key isn’t set yet; AI help won’t work even when on.',
+    usage: (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'request' : 'requests'} this month`,
+  },
   calendar: {
     heading: 'Add to your calendar',
     lede: 'See your time off, who on your team is away (name only, never why) and public holidays in Google Calendar, Outlook or Apple Calendar. The link is yours alone; don’t share it.',
@@ -1612,6 +1741,8 @@ export interface UiMessages {
   saved: string;
   failed: string;
   offline: string;
+  /** After an AI draft arrives in its field. */
+  aiReady: string;
   errors: Record<string, [string, ...string[]]>;
 }
 
@@ -1620,7 +1751,14 @@ const UI_TR: UiMessages = {
   saved: 'Kaydedildi.',
   failed: 'Olmadı. Lütfen tekrar deneyin.',
   offline: 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
+  aiReady: 'Taslak hazır. Okuyun, düzeltin; karar ve gönderim sizde.',
   errors: {
+    ai_off: ['Yapay zekâ yardımı bu kurumda kapalı. Bir yönetici Ayarlar’dan açabilir.'],
+    ai_unavailable: ['Yapay zekâ yardımına şu an ulaşılamıyor. Biraz sonra tekrar deneyin.'],
+    ai_rate_limited: ['Yapay zekâ yardımı için bu saatlik sınıra ulaşıldı. Biraz sonra deneyin.'],
+    invalid_question: ['Sorunuzu yazın.', 'question'],
+    invalid_text: ['Önce en az birkaç cümle yazın.', 'text'],
+    invalid_kind: ['Mesaj türünü seçin.', 'kind'],
     invalid_name: ['Ad 2 ile 120 karakter arasında olmalı.', 'full_name', 'name'],
     invalid_email: ['Geçerli bir e-posta adresi yazın.', 'email'],
     invalid_start_date: ['Başlangıç tarihini seçin.', 'start_date'],
@@ -1690,7 +1828,14 @@ const UI_EN: UiMessages = {
   saved: 'Saved.',
   failed: 'That didn’t work. Please try again.',
   offline: 'The server couldn’t be reached. Check your connection and try again.',
+  aiReady: 'Draft ready. Read it and edit it; the decision and sending stay with you.',
   errors: {
+    ai_off: ['AI help is off for this organization. An admin can turn it on in Settings.'],
+    ai_unavailable: ['AI help can’t be reached right now. Please try again shortly.'],
+    ai_rate_limited: ['The hourly limit for AI help is reached. Please try again later.'],
+    invalid_question: ['Write your question.', 'question'],
+    invalid_text: ['Write at least a few sentences first.', 'text'],
+    invalid_kind: ['Choose the kind of message.', 'kind'],
     invalid_name: ['The name must be 2 to 120 characters.', 'full_name', 'name'],
     invalid_email: ['Enter a valid email address.', 'email'],
     invalid_start_date: ['Choose the start date.', 'start_date'],

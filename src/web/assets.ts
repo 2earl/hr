@@ -15,6 +15,10 @@
  * - `data-reveal` (with `data-success`): shows a one-time calendar link from the response's `url`
  *   in a read-only field labelled by it; `data-reveal-open` adds a webcal:// link.
  * - `data-confirm`: question asked first; nothing is sent unless the person agrees.
+ * - `data-include`: space-separated IDs of fields elsewhere on the page (often another form)
+ *   sent along under their own names.
+ * - `data-fill`: ID of a field that receives the response's `text` (AI drafts); the page stays,
+ *   a hidden `[data-fill-box]` around the field is shown.
  * Pages with a `<meta name="csrf-token">` (the console) send it as `x-csrf-token`.
  */
 export const FORMS_JS = `'use strict';
@@ -101,6 +105,10 @@ export const FORMS_JS = `'use strict';
     for (const box of form.querySelectorAll('input[type="checkbox"][name]')) body[box.name] = box.checked;
     for (const name of list(form.dataset.bool)) if (name in body) body[name] = body[name] === 'true';
     for (const name of list(form.dataset.number)) if (name in body) body[name] = Number(body[name]);
+    for (const id of (form.dataset.include || '').split(/\\s+/).filter(Boolean)) {
+      const el = document.getElementById(id);
+      if (el && el.name && typeof el.value === 'string' && el.value.trim() !== '') body[el.name] = el.value;
+    }
     if (form.dataset.extra) body = Object.assign(body, JSON.parse(form.dataset.extra));
     const status = form.querySelector('[role="status"]');
     const label = button ? button.textContent : '';
@@ -117,6 +125,20 @@ export const FORMS_JS = `'use strict';
         body: JSON.stringify(body),
       });
     } catch (_) {}
+    if (res && res.ok && form.dataset.fill) {
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      const target = document.getElementById(form.dataset.fill);
+      if (target && data && typeof data.text === 'string') {
+        const box = target.closest('[data-fill-box]');
+        if (box) box.hidden = false;
+        target.value = data.text;
+        target.focus();
+      }
+      if (button) { button.disabled = false; button.textContent = label; }
+      if (status) status.textContent = form.dataset.done || ui.aiReady || ui.saved;
+      return;
+    }
     if (res && res.ok) {
       let done = form.dataset.done || ui.saved;
       if (!form.dataset.success) {

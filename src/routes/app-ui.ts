@@ -1,8 +1,10 @@
 import { type Context, Hono } from 'hono';
 import { systemClock } from '../adapters/system';
+import { aiConfigured } from '../ai/claude';
 import { holds, isOrgMember, organizationsOf, orgRoleOf } from '../authz';
 import { escHtml, renderPage } from '../brand';
 import {
+  aiHelper,
   apiForm,
   dateText,
   field,
@@ -284,9 +286,11 @@ appUiRoutes.get('/app', async (c) => {
     if (needs.some((p) => can.has(p))) allowed.add(section);
   }
 
-  const org = await c.env.DB.prepare('SELECT id, name, slug, status FROM orgs WHERE id = ?')
+  const org = await c.env.DB.prepare(
+    'SELECT id, name, slug, status, ai_enabled FROM orgs WHERE id = ?',
+  )
     .bind(orgId)
-    .first<{ id: string; name: string; slug: string; status: string }>();
+    .first<{ id: string; name: string; slug: string; status: string; ai_enabled: number }>();
 
   if (!org) {
     // Setting HR up: the name login knows, a free careers address, and what will happen. Only an
@@ -339,6 +343,8 @@ appUiRoutes.get('/app', async (c) => {
     userId: session.user_id,
     now,
     strong,
+    ai: aiConfigured(c.env) && org.ai_enabled === 1,
+    aiKey: aiConfigured(c.env),
   };
 
   // The person's name rather than their account ID, where HR knows it.
@@ -390,6 +396,7 @@ appUiRoutes.get('/app', async (c) => {
       can,
       session.user_id,
       strong,
+      ctx.ai,
     );
   } else if (tab === 'people') {
     contentHtml = await renderPeople(ctx, addPersonForm(ctx) + importPeopleForm(ctx));
@@ -449,6 +456,7 @@ interface OrgRow {
   name: string;
   slug: string;
   status: string;
+  ai_enabled?: number;
 }
 
 /** A careers address not yet taken, from the organization's name. */
@@ -829,7 +837,9 @@ async function renderPerson(
   can: ReadonlySet<HrPermission>,
   userId: string,
   strong: boolean,
+  ai = false,
 ): Promise<string> {
+  const ws = workspaceText(lang);
   const langParam = lang === 'en' ? '&lang=en' : '';
   const back = `<p><a href="/app?tab=people${langParam}">${escHtml(ops.backToPeople)}</a></p>`;
   const person = await db
@@ -1079,7 +1089,22 @@ async function renderPerson(
               <label class="field"><span>${escHtml(text.quwwahGrowth)}</span><textarea name="quwwah_growth" required minlength="5" maxlength="4000" rows="3"></textarea></label>
               <label class="field"><span>${escHtml(text.amanahStewardship)}</span><textarea name="amanah_stewardship" required minlength="5" maxlength="4000" rows="3"></textarea></label>
               ${textarea('support_needed', text.supportNeeded)}`,
-          })}</details>`
+          })}${
+            ai
+              ? aiHelper({
+                  id: 'counsel-tone',
+                  title: ws.ai.toneTitle,
+                  lede: ws.ai.toneLede,
+                  badge: ws.ai.badge,
+                  resultLabel: ws.ai.result,
+                  api: `/v1/orgs/${encodeURIComponent(org.id)}/ai/counsel-tone`,
+                  submit: ws.ai.toneSubmit,
+                  error: text.saveFailed,
+                  extra: { person_id: personId, lang },
+                  inner: `<label class="field"><span>${escHtml(ws.ai.toneInput)}</span><textarea name="text" rows="4" required minlength="10" maxlength="6000"></textarea></label>`,
+                })
+              : ''
+          }</details>`
         : '';
     const none = `<p class="muted">${escHtml(text.nothingYet)}</p>`;
     ledger = `<h2>${escHtml(ops.ledger)}</h2>${forms}
