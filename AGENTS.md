@@ -34,4 +34,5 @@ Node 22+, pnpm, TypeScript (strict), Hono, `jose`, Wrangler, Vitest with `@cloud
 
 - `pnpm typecheck && pnpm lint && pnpm test && pnpm build` must all pass.
 - Update `docs/STATUS.md` (mark WP `done` or `blocked` with notes).
-- Commit and push to `main` (or PR if protected), and **always observe the `ci` and `deploy` GitHub Actions runs** and report any failure immediately.
+- Work on a branch, open a PR, merge it once `ci` passes, and **always observe the `ci` run** and report any failure immediately.
+- Production deploys only after the owner approves: ask, then start `deploy` (`workflow_dispatch` on `main`) and observe it. A merge does not deploy by itself.
