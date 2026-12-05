@@ -441,7 +441,7 @@ export async function loadPayrollSummary(db: D1Database, orgId: string, month: s
   const [peopleRes, termsRes, leavesRes, holidaysRes] = await db.batch([
     db
       .prepare(
-        "SELECT id, full_name, employment_type FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name ASC",
+        "SELECT id, full_name, employment_type, start_date FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name ASC",
       )
       .bind(orgId),
     db
@@ -470,6 +470,7 @@ export async function loadPayrollSummary(db: D1Database, orgId: string, month: s
       id: string;
       full_name: string;
       employment_type: string;
+      start_date: string;
     }[],
     terms: (termsRes?.results ?? []) as CompensationTerm[],
     approvedLeaves: (leavesRes?.results ?? []) as ApprovedLeave[],
@@ -515,6 +516,7 @@ orgRoutes.get(
       'base_amount',
       'paid_leave_days',
       'unpaid_leave_days',
+      'payable_days',
       'net_payable',
       'payment_day',
     ];
@@ -530,6 +532,7 @@ orgRoutes.get(
           (e.base_amount_minor / 100).toFixed(2),
           e.paid_leave_days,
           e.unpaid_leave_days,
+          e.payable_days,
           (e.net_payable_minor / 100).toFixed(2),
           e.payment_day,
         ]

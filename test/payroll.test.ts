@@ -128,6 +128,79 @@ describe('payroll rules', () => {
   });
 });
 
+describe('the 30-day basis', () => {
+  const term = (amount: number, from: string) => ({
+    person_id: 'a',
+    currency: 'TRY' as const,
+    monthly_amount_minor: amount,
+    payment_day: 1,
+    effective_from: from,
+  });
+  const run = (
+    month: string,
+    start: string,
+    terms: ReturnType<typeof term>[],
+    unpaid?: [string, string],
+  ) =>
+    buildMonthlyPayrollSummary({
+      month,
+      people: [{ id: 'a', full_name: 'A', employment_type: 'full_time', start_date: start }],
+      terms,
+      approvedLeaves: unpaid
+        ? [
+            {
+              person_id: 'a',
+              leave_type: 'unpaid',
+              start_date: unpaid[0],
+              end_date: unpaid[1],
+              days: 1,
+            },
+          ]
+        : [],
+    }).entries[0];
+
+  it('pays a full month as 30 days in February and in 31-day months', () => {
+    expect(run('2027-02', '2026-01-01', [term(30_000_00, '2026-01-01')])?.net_payable_minor).toBe(
+      30_000_00,
+    );
+    expect(run('2026-12', '2026-01-01', [term(30_000_00, '2026-01-01')])?.payable_days).toBe(30);
+  });
+
+  it('pays a mid-month joiner the calendar days to the month’s end', () => {
+    const dec = run('2026-12', '2026-12-15', [term(30_000_00, '2026-01-01')]);
+    expect(dec?.payable_days).toBe(17);
+    expect(dec?.net_payable_minor).toBe(17_000_00);
+    expect(run('2027-02', '2027-02-15', [term(30_000_00, '2027-01-01')])?.payable_days).toBe(14);
+    expect(run('2027-01', '2027-02-01', [term(30_000_00, '2027-01-01')])).toBeUndefined();
+  });
+
+  it('applies a raise from its effective day', () => {
+    // 1–15 April at 30,000; 16–30 April at 36,000: 15,000 + 18,000.
+    const april = run('2027-04', '2026-01-01', [
+      term(30_000_00, '2026-01-01'),
+      term(36_000_00, '2027-04-16'),
+    ]);
+    expect(april?.net_payable_minor).toBe(33_000_00);
+    expect(april?.base_amount_minor).toBe(36_000_00);
+    // A first term mid-month pays from its day only.
+    expect(run('2027-04', '2026-01-01', [term(30_000_00, '2027-04-21')])?.net_payable_minor).toBe(
+      10_000_00,
+    );
+  });
+
+  it('deducts unpaid leave as calendar days, after a mid-month start too', () => {
+    const r = run(
+      '2027-04',
+      '2027-04-11',
+      [term(30_000_00, '2026-01-01')],
+      ['2027-04-01', '2027-04-14'],
+    );
+    // Employed 11–30 April = 20 days; unpaid 11–14 = 4 days → 16 days.
+    expect(r?.payable_days).toBe(16);
+    expect(r?.net_payable_minor).toBe(16_000_00);
+  });
+});
+
 describe('payroll API', () => {
   const token = 'Bearer t:usr_admin:org_pay:hr:console';
   const call = (path: string, body?: unknown) =>
@@ -197,7 +270,9 @@ describe('payroll API', () => {
     };
     const jan = (await (await call('/payroll/summary?month=2027-01')).json()) as typeof dec;
     expect(dec.entries[0]?.unpaid_leave_days).toBe(4);
-    expect(jan.entries[0]?.unpaid_leave_days).toBe(2);
+    // Calendar days (SGK eksik gün): 1–5 January, holiday and weekend inside included.
+    expect(jan.entries[0]?.unpaid_leave_days).toBe(5);
+    expect(jan.entries[0]?.net_payable_minor).toBe(Math.round((3_333_333 * 25) / 30));
     expect(dec.entries[0]?.net_payable_minor).toBe(3_333_333 - 444_444);
 
     expect((await call('/payroll/summary?month=2026-13')).status).toBe(422);

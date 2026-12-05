@@ -185,7 +185,7 @@ export function renderPage(
       ? bodyHtml
       : `<main class="wrap">
     ${bodyHtml}
-    <footer class="muted">${escHtml(dict.euHostedNotice)}</footer>
+    <footer class="muted">${escHtml(dict.euHostedNotice)} · <a href="/privacy${lang === 'en' ? '?lang=en' : ''}">${escHtml(dict.privacyLink)}</a></footer>
   </main>`
   }${script}
 </body>

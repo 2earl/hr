@@ -27,6 +27,25 @@ const claudeStandIn = {
   `,
 };
 
+// Cloudflare Email Service, as far as HR uses it: keeps what was sent (GET /__sent).
+const mailStandIn = {
+  name: 'mail',
+  modules: true,
+  compatibilityDate: '2026-11-01',
+  script: `
+    let sent = [];
+    export default {
+      async fetch(request) {
+        const url = new URL(request.url);
+        if (url.pathname === '/__sent') return Response.json(sent);
+        if (url.pathname === '/__reset') { sent = []; return new Response('ok'); }
+        sent.push(await request.json());
+        return new Response('ok');
+      },
+    };
+  `,
+};
+
 const loginStandIn = {
   name: 'login',
   modules: true,
@@ -267,8 +286,8 @@ export default defineConfig(async () => {
             TEST_MIGRATIONS: migrations,
             ANTHROPIC_API_KEY: 'test-key',
           },
-          serviceBindings: { CLAUDE: 'claude' },
-          workers: [loginStandIn, claudeStandIn],
+          serviceBindings: { CLAUDE: 'claude', MAIL_RELAY: 'mail' },
+          workers: [loginStandIn, claudeStandIn, mailStandIn],
         },
       }),
     ],

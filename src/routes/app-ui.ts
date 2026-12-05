@@ -1179,7 +1179,7 @@ async function renderPayroll(
       (e) =>
         `<tr><td>${escHtml(e.full_name)}<br /><span class="muted">${escHtml(words[e.employment_type === 'contractor' ? 'contract' : e.employment_type] ?? e.employment_type)}</span></td>
         <td style="text-align:right">${escHtml(money(e.base_amount_minor, e.currency, lang))}</td>
-        <td style="text-align:right">${e.paid_leave_days}</td><td style="text-align:right">${e.unpaid_leave_days}</td>
+        <td style="text-align:right">${e.paid_leave_days}</td><td style="text-align:right">${e.unpaid_leave_days}</td><td style="text-align:right">${e.payable_days}</td>
         <td style="text-align:right"><strong>${escHtml(money(e.net_payable_minor, e.currency, lang))}</strong></td>
         <td style="text-align:right">${e.payment_day}</td></tr>`,
     )
@@ -1190,7 +1190,7 @@ async function renderPayroll(
   return `${picker}<div class="card" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
       <caption class="muted" style="text-align:left;margin-bottom:0.5rem">${escHtml(month)}</caption>
       <thead><tr><th scope="col" style="text-align:left">${escHtml(ops.person)}</th><th scope="col" style="text-align:right">${escHtml(ops.basePay)}</th>
-      <th scope="col" style="text-align:right">${escHtml(ops.paidLeave)}</th><th scope="col" style="text-align:right">${escHtml(ops.unpaidLeave)}</th>
+      <th scope="col" style="text-align:right">${escHtml(ops.paidLeave)}</th><th scope="col" style="text-align:right">${escHtml(ops.unpaidLeave)}</th><th scope="col" style="text-align:right">${escHtml(ops.payableDays)}</th>
       <th scope="col" style="text-align:right">${escHtml(ops.netPayable)}</th><th scope="col" style="text-align:right">${escHtml(ops.paymentDay)}</th></tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr><th scope="row" style="text-align:left">${escHtml(ops.total)}</th><td colspan="5" style="text-align:right"><strong>${totals}</strong></td></tr></tfoot>

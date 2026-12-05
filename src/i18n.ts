@@ -22,6 +22,7 @@ export interface Dictionary {
   contract: string;
   intern: string;
   euHostedNotice: string;
+  privacyLink: string;
   fullName: string;
   email: string;
   phoneOptional: string;
@@ -62,6 +63,7 @@ const TR: Dictionary = {
   contract: 'Sözleşmeli',
   intern: 'Stajyer',
   euHostedNotice: 'AB bölgesinde barındırılır · KVKK & GDPR uyumlu',
+  privacyLink: 'Gizlilik ve aydınlatma metni',
   fullName: 'Ad soyad',
   email: 'E-posta',
   phoneOptional: 'Telefon (isteğe bağlı)',
@@ -102,6 +104,7 @@ const EN: Dictionary = {
   contract: 'Contract',
   intern: 'Intern',
   euHostedNotice: 'EU-hosted · GDPR & KVKK compliant',
+  privacyLink: 'Privacy notice',
   fullName: 'Full name',
   email: 'Email',
   phoneOptional: 'Phone (optional)',
@@ -781,6 +784,7 @@ export interface PeopleOpsText {
   basePay: string;
   paidLeave: string;
   unpaidLeave: string;
+  payableDays: string;
   netPayable: string;
   total: string;
   noPayroll: string;
@@ -860,7 +864,8 @@ const PEOPLE_OPS_TR: PeopleOpsText = {
   total: 'Toplam',
   noPayroll: 'Bu ay için ücret bilgisi olan kimse yok.',
   payrollNote:
-    'Ücretsiz izin, aylık tutarın otuzda biri üzerinden günlük düşülür. Gecikme faizi ya da ceza uygulanmaz.',
+    'Ay 30 gün üzerinden hesaplanır (İş Kanunu md. 49): tam ay 30 gün; ay içinde başlayan, başladığı günden ay sonuna kadarki takvim günleri kadar; ücretsiz izinde hafta sonu ve tatiller dahil takvim günü kadar düşülür; ay içindeki zam yürürlük gününden itibaren uygulanır. Gecikme faizi ya da ceza uygulanmaz.',
+  payableDays: 'Ücretli gün',
   feedback: 'Değerlendirmeler',
   writeReview: 'Değerlendirme yaz',
   score: 'Puan (1–5)',
@@ -963,7 +968,8 @@ const PEOPLE_OPS_EN: PeopleOpsText = {
   total: 'Total',
   noPayroll: 'No one has pay on record for this month.',
   payrollNote:
-    'Unpaid leave is deducted at a thirtieth of the monthly amount per day. No late fees or penalties.',
+    'Months are paid on a 30-day basis (Turkish Labour Law art. 49): a full month is 30 days; someone starting mid-month is paid the calendar days from their first day to the month’s end; unpaid leave removes calendar days, weekends and holidays inside it included; a raise during the month applies from its effective day. No late fees or penalties.',
+  payableDays: 'Paid days',
   feedback: 'Reviews',
   writeReview: 'Write a review',
   score: 'Score (1–5)',
@@ -1928,4 +1934,183 @@ export function importSummary(
   return lang === 'en'
     ? `${head} Not imported — ${lines}${more}`
     : `${head} Eklenmeyenler — ${lines}${more}`;
+}
+
+/** Email from hr.2earl.com: to candidates (receipt, replies) and to people (leave). */
+export interface MailText {
+  footer: (org: string) => string;
+  appliedSubject: (org: string, job: string) => string;
+  appliedBody: (job: string, answerBy: string) => string[];
+  statusLink: string;
+  replyFooter: string;
+  leaveDecidedSubject: (approved: boolean) => string;
+  leaveDecidedBody: (approved: boolean, from: string, to: string) => string[];
+  leaveRequestedSubject: (name: string) => string;
+  leaveRequestedBody: (name: string, from: string, to: string) => string[];
+  open: string;
+}
+
+const MAIL_TR: MailText = {
+  footer: (org) =>
+    `Bu e-posta ${org} adına 2earl HR (hr.2earl.com) tarafından gönderildi. Bu adrese gelen yanıtlar okunmaz.`,
+  appliedSubject: (org, job) => `${org}: “${job}” başvurunuz alındı`,
+  appliedBody: (job, answerBy) => [
+    `“${job}” pozisyonuna başvurduğunuz için teşekkür ederiz.`,
+    `Başvurunuzu bir insan okuyacak ve en geç ${answerBy} tarihine kadar size yazacak. Hiçbir başvuru yapay zekâ ile elenmez.`,
+    'Aşağıdaki bağlantı size özeldir: yazılanların hepsini orada okuyabilir, başvurunuzu geri çekebilir ya da verilerinizi silebilirsiniz. Lütfen paylaşmayın.',
+  ],
+  statusLink: 'Başvuru durumunuz',
+  replyFooter:
+    'Size yazılanların hepsini ve başvurunuzu geri çekme ya da silme seçeneklerini, başvururken aldığınız e-postadaki kişisel bağlantıda bulabilirsiniz.',
+  leaveDecidedSubject: (approved) =>
+    approved ? 'İzin talebiniz onaylandı' : 'İzin talebiniz onaylanmadı',
+  leaveDecidedBody: (approved, from, to) => [
+    approved
+      ? `${from} – ${to} izin talebiniz onaylandı. İyi dinlenmeler.`
+      : `${from} – ${to} izin talebiniz onaylanmadı. Nedenini ve başka bir tarihi yöneticinizle konuşabilirsiniz.`,
+  ],
+  leaveRequestedSubject: (name) => `${name} izin istedi`,
+  leaveRequestedBody: (name, from, to) => [
+    `${name}, ${from} – ${to} için izin istedi. Söz karnesinde izinlerin 3 gün içinde karara bağlanması bekleniyor.`,
+  ],
+  open: 'İK’da aç',
+};
+
+const MAIL_EN: MailText = {
+  footer: (org) =>
+    `Sent on behalf of ${org} by 2earl HR (hr.2earl.com). Replies to this address are not read.`,
+  appliedSubject: (org, job) => `${org}: your application for “${job}” is in`,
+  appliedBody: (job, answerBy) => [
+    `Thank you for applying for “${job}”.`,
+    `A person will read your application and write to you by ${answerBy} at the latest. No application is screened out by AI.`,
+    'The link below is yours alone: read everything written to you, withdraw your application or erase your data there. Please don’t share it.',
+  ],
+  statusLink: 'Your application status',
+  replyFooter:
+    'Everything written to you, and the options to withdraw or erase your application, are on the personal link in the email you received when you applied.',
+  leaveDecidedSubject: (approved) =>
+    approved ? 'Your time off is approved' : 'Your time off was not approved',
+  leaveDecidedBody: (approved, from, to) => [
+    approved
+      ? `Your time off from ${from} to ${to} is approved. Rest well.`
+      : `Your time off from ${from} to ${to} was not approved. You can talk the reason and another date through with your manager.`,
+  ],
+  leaveRequestedSubject: (name) => `${name} asked for time off`,
+  leaveRequestedBody: (name, from, to) => [
+    `${name} asked for time off from ${from} to ${to}. The promise report expects leave to be decided within 3 days.`,
+  ],
+  open: 'Open in HR',
+};
+
+export function mailText(lang: Lang): MailText {
+  return lang === 'en' ? MAIL_EN : MAIL_TR;
+}
+
+/** The privacy notice (/privacy): KVKK md. 10 aydınlatma and GDPR Art. 13–14. */
+export interface PrivacyText {
+  title: string;
+  updated: string;
+  sections: readonly { heading: string; paragraphs: readonly string[] }[];
+}
+
+const PRIVACY_TR: PrivacyText = {
+  title: 'Gizlilik ve aydınlatma metni',
+  updated: 'Son güncelleme: 5 Aralık 2026',
+  sections: [
+    {
+      heading: 'Kim sorumlu',
+      paragraphs: [
+        'hr.2earl.com’u 2earl işletir. Bir kuruma başvurduğunuzda ya da bir kurumda çalıştığınızda verilerinizin sorumlusu (veri sorumlusu) o kurumdur; 2earl verileri o kurum adına ve onun talimatıyla işler (veri işleyen).',
+        'Sorularınız için önce ilgili kuruma, ulaşamazsanız information@2earl.com adresine yazabilirsiniz.',
+      ],
+    },
+    {
+      heading: 'Hangi veriler, neden',
+      paragraphs: [
+        'Adaylar: adınız, e-postanız, isteğe bağlı telefonunuz ve bağlantılarınız, “önce tanışalım” notunuz, size yazılan mesajlar ve kurumun başvurunuz hakkındaki değerlendirmeleri. Amaç, başvurunuzu bir insanın değerlendirmesi ve size zamanında yanıt verilmesidir (açık rızanız ve sözleşme öncesi adımlar; KVKK md. 5/1, 5/2-c; GDPR md. 6/1-a, 6/1-b).',
+        'Çalışanlar: kayıt bilgileriniz, izinleriniz, emanet sözleşmeleri, 30/60/90. gün görüşmeleri, nasihat kayıtları ve (yalnızca yetkili yöneticilerin görebildiği) ücret bilgisi. Amaç, iş ilişkisinin yürütülmesi ve yasal yükümlülüklerdir (KVKK md. 5/2-a, c, ç; GDPR md. 6/1-b, 6/1-c).',
+        'Klavye, ekran, kamera, konum ya da “verimlilik puanı” gibi izleme verileri hiçbir zaman toplanmaz. Hiçbir başvuru yapay zekâ ile elenmez ya da sıralanmaz.',
+      ],
+    },
+    {
+      heading: 'Nerede saklanır, kimlerle paylaşılır',
+      paragraphs: [
+        'Veriler Cloudflare’in Avrupa Birliği bölgesindeki veritabanında (D1, AB yargı alanı) tutulur. E-postalar Cloudflare Email Service ile noreply@2earl.com adresinden gönderilir. Giriş, login.2earl.com üzerinden yapılır.',
+        'Yapay zekâ yardımı yalnızca kurum açarsa çalışır: o işe yazılan metin, e-posta, telefon, bağlantı, IBAN ve ilgili kişinin adı çıkarılarak Anthropic’in Claude hizmetine gönderilir ve ABD’de işlenir (yurt dışına aktarım; KVKK md. 9, GDPR md. 46 standart sözleşme hükümleri). Başvurular, değerlendirmeler ve güven kayıtları gönderilmez; Anthropic bu verileri model eğitiminde kullanmaz.',
+        'Veriler satılmaz, kiralanmaz, reklam için kullanılmaz. Üçüncü taraf izleyici, reklam ya da yazı tipi yüklenmez.',
+      ],
+    },
+    {
+      heading: 'Ne kadar süre',
+      paragraphs: [
+        'Arşivlenen başvurular kurumun belirlediği saklama süresinden (varsayılan 365 gün) sonra silinir. Başvurunuzu durum sayfanızdan istediğiniz an silebilirsiniz. Çalışan kayıtları iş ilişkisi ve yasal saklama süreleri boyunca tutulur.',
+      ],
+    },
+    {
+      heading: 'Çerezler',
+      paragraphs: [
+        'Yalnızca zorunlu çerezler kullanılır: oturum, dil tercihi ve bir işlemden sonra gösterilen kısa not. Analitik ya da reklam çerezi yoktur.',
+      ],
+    },
+    {
+      heading: 'Haklarınız',
+      paragraphs: [
+        'KVKK md. 11 ve GDPR md. 15–22 kapsamında verilerinize erişme, düzeltilmesini, silinmesini, işlenmesinin kısıtlanmasını isteme, itiraz etme ve verilerinizi taşınabilir biçimde alma hakkınız vardır. Çalışanlar kendi kayıtlarını “Kaydım” sayfasından indirebilir; adaylar durum sayfalarından başvurularını silebilir.',
+        'Başvurularınızı kuruma ya da information@2earl.com adresine iletebilirsiniz. Kişisel Verileri Koruma Kurulu’na ya da bulunduğunuz ülkenin veri koruma otoritesine şikâyette bulunma hakkınız saklıdır.',
+      ],
+    },
+  ],
+};
+
+const PRIVACY_EN: PrivacyText = {
+  title: 'Privacy notice',
+  updated: 'Last updated: 5 December 2026',
+  sections: [
+    {
+      heading: 'Who is responsible',
+      paragraphs: [
+        'hr.2earl.com is run by 2earl. When you apply to or work for an organization, that organization is the controller of your data; 2earl processes it on the organization’s behalf and instructions (processor).',
+        'For questions, write first to the organization; if you can’t reach them, to information@2earl.com.',
+      ],
+    },
+    {
+      heading: 'What data, and why',
+      paragraphs: [
+        'Candidates: your name, email, optional phone and links, your “meet first” note, messages written to you, and the organization’s reviews of your application — so a person reviews your application and answers you in time (consent and steps before a contract; GDPR Art. 6(1)(a), 6(1)(b); KVKK art. 5).',
+        'Employees: your record, leave, covenants, 30/60/90-day check-ins, counsel records and pay (visible only to authorised administrators) — to run the employment relationship and meet legal duties (GDPR Art. 6(1)(b), 6(1)(c); KVKK art. 5).',
+        'No keystroke, screen, camera, location or “productivity score” data is ever collected. No application is screened out or ranked by AI.',
+      ],
+    },
+    {
+      heading: 'Where it is kept, who receives it',
+      paragraphs: [
+        'Data is kept in Cloudflare’s database in the European Union (D1, EU jurisdiction). Email is sent with Cloudflare Email Service from noreply@2earl.com. Sign-in happens at login.2earl.com.',
+        'AI help works only if the organization turns it on: the text written for the task, with emails, phone numbers, links, IBANs and the person’s name removed, is sent to Anthropic’s Claude service and processed in the USA (a transfer outside the EU under GDPR Art. 46 standard contractual clauses; KVKK art. 9). Applications, reviews and trust records are never sent; Anthropic does not use the data to train models.',
+        'Data is never sold, rented or used for advertising. No third-party trackers, ads or fonts are loaded.',
+      ],
+    },
+    {
+      heading: 'How long',
+      paragraphs: [
+        'Archived applications are deleted after the organization’s retention period (365 days by default). You can erase your application from your status page at any time. Employee records are kept for the employment and the legal retention periods.',
+      ],
+    },
+    {
+      heading: 'Cookies',
+      paragraphs: [
+        'Only necessary cookies: your session, your language and a short note shown after an action. No analytics or advertising cookies.',
+      ],
+    },
+    {
+      heading: 'Your rights',
+      paragraphs: [
+        'Under GDPR Art. 15–22 and KVKK art. 11 you may access, correct and erase your data, restrict or object to its processing, and receive it in a portable form. Employees can download their own record from “My record”; candidates can erase their application from their status page.',
+        'Send requests to the organization or to information@2earl.com. You may complain to your data protection authority or Turkey’s Personal Data Protection Board.',
+      ],
+    },
+  ],
+};
+
+export function privacyText(lang: Lang): PrivacyText {
+  return lang === 'en' ? PRIVACY_EN : PRIVACY_TR;
 }
