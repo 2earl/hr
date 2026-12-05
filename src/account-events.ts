@@ -63,6 +63,7 @@ export async function deleteOrganizationData(env: Env, orgId: string, now: numbe
     env.DB.prepare('DELETE FROM console_sessions WHERE org_id = ?').bind(orgId),
     env.DB.prepare('DELETE FROM calendar_feeds WHERE org_id = ?').bind(orgId),
     env.DB.prepare('DELETE FROM ai_usage WHERE org_id = ?').bind(orgId),
+    env.DB.prepare('DELETE FROM offers WHERE org_id = ?').bind(orgId),
     env.DB.prepare('DELETE FROM candidate_messages WHERE org_id = ?').bind(orgId),
     env.DB.prepare('DELETE FROM firasah_touchpoints WHERE org_id = ?').bind(orgId),
     env.DB.prepare('DELETE FROM candidate_feedback WHERE org_id = ?').bind(orgId),

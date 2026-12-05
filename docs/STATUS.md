@@ -37,9 +37,11 @@
 | WP-40 | Hiring Managers by Name                                  | `done` | Validated person; board and morning email.                             |
 | WP-41 | Public Answer Track Record                               | `done` | Opt-in, ≥5 settled applications (migration 0017).                      |
 | WP-42 | Structured, Independent Interviews                       | `done` | Criteria, named interviewers, hidden reviews (migration 0018).         |
+| WP-43 | Written Offers                                           | `done` | Candidate accepts on a private link; hiring in one step (0019).        |
 
 ## Notes for the next session
 
+- **2026-12-05, WP-43:** offers in `src/routes/offers.ts` (`/offers/:secret` page, `/v1/public/offers/:secret/accept|decline`), rules in `src/domain/offers.ts`, hiring shared in `src/hiring.ts` (also used by `/hire`). Tests: `test/offers.test.ts`.
 - **2026-12-05, WP-42:** `jobs.criteria_json`, `candidate_feedback.ratings_json`, `candidate_interviewers`; rules in `src/domain/scorecard.ts`. Named interviewers may write reviews with only `hr:candidates.read`. Tests: `test/interview-loop.test.ts`.
 - **2026-12-05, WP-40–41:** `hiring_manager_id` is validated against `people` on create and PATCH; the public track record is `src/promise.ts` (180 days, at least 5 settled) behind `orgs.publish_promises`. Tests: `test/public-promises.test.ts`.
 - **2026-12-05, WP-37–39:** leaving (`POST`/`DELETE /people/:id/offboarding`, `/app/people/:id/certificate`, `src/domain/offboarding.ts`); the weekday email (`src/domain/digest.ts`, cron `17 6 * * 1-5`, `sendDailyDigests` in `src/upkeep.ts`); full export (`GET /v1/orgs/:org/export`). Tests: `test/leaving-digest.test.ts`.

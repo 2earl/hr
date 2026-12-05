@@ -70,3 +70,11 @@ revisited; the code and tests name the rule.
   across candidates: the spread is shown per criterion for people to discuss.
 - Independence applies to named interviewers only; recruiters and hiring managers who don't
   interview see every review.
+
+## 2026-12-05 — Offers (WP-43)
+
+- Only organization admins send offers, after a strong sign-in, because offers carry pay.
+- An offer can't be edited once sent; withdraw it (the candidate is told, with a note) and send a
+  new one. At most one open offer per candidate.
+- The candidate's acceptance is the hiring step: no one retypes the record or the pay.
+- The offer link lives at `/offers/<secret>`, outside `/careers`, and is kept as a hash only.

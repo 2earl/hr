@@ -10,7 +10,6 @@ import {
   validateFirasahMarkers,
   validateTouchpointInput,
 } from '../domain/firasah';
-import { defaultOnboardingTasks } from '../domain/people';
 import {
   canTransitionCandidateStage,
   JOB_STATUSES,
@@ -33,6 +32,7 @@ import {
   readRatings,
   validateCriteria,
 } from '../domain/scorecard';
+import { hireCandidate } from '../hiring';
 import { mailText } from '../i18n';
 import { readAccountLocale } from '../lang';
 import { sendMail } from '../mail';
@@ -537,61 +537,21 @@ jobRoutes.post(
         ? 'contractor'
         : (cand.employment_type as PeopleEmploymentType);
 
-    const now = systemClock.now();
-    const personId = newId('emp');
-
-    try {
-      await c.env.DB.prepare(
-        `INSERT INTO people
-           (id, org_id, full_name, email, title, department, employment_type, start_date, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'onboarding', ?, ?)`,
-      )
-        .bind(
-          personId,
-          orgId,
-          cand.full_name,
-          cand.email,
-          cand.job_title,
-          cand.department,
-          empType,
-          startDate,
-          now,
-          now,
-        )
-        .run();
-    } catch {
-      return problem(c, 409, 'person_already_exists');
-    }
-
-    const tasks = defaultOnboardingTasks(empType);
-    if (tasks.length > 0) {
-      await c.env.DB.batch(
-        tasks.map((task) =>
-          c.env.DB.prepare(
-            `INSERT INTO onboarding_tasks
-               (id, org_id, person_id, title, category, due_date, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          ).bind(newId('task'), orgId, personId, task.title, task.category, startDate, now),
-        ),
-      );
-    }
-
-    await c.env.DB.prepare(
-      "UPDATE candidates SET stage = 'hired', updated_at = ? WHERE id = ? AND org_id = ?",
-    )
-      .bind(now, candidateId, orgId)
-      .run();
-
-    await appendAudit(c.env.DB, {
-      org_id: orgId,
-      at: now,
-      actor_type: auth.subject.type,
-      actor_id: auth.subject.id,
-      action: 'candidate.hired',
-      target_type: 'candidate',
-      target_id: candidateId,
-      detail: { person_id: personId, tasks_created: tasks.length },
+    const hired = await hireCandidate(c.env.DB, {
+      orgId,
+      candidateId,
+      fullName: cand.full_name,
+      email: cand.email,
+      title: cand.job_title,
+      department: cand.department,
+      employmentType: empType,
+      startDate,
+      actor: { type: auth.subject.type, id: auth.subject.id },
+      now: systemClock.now(),
     });
+    if (!hired.ok) return problem(c, 409, hired.error);
+    const personId = hired.personId;
+    const tasks = { length: hired.tasks };
 
     return c.json(
       {
