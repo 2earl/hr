@@ -5,6 +5,7 @@ const authzTest = env.AUTHZ as unknown as { testReset(): Promise<void> };
 
 describe('People Directory, Onboarding, Leave & Audit', () => {
   const token = 'Bearer t:usr_admin:org_people:hr:console';
+  const ayseToken = 'Bearer t:usr_ayse:org_people:hr:console';
 
   beforeEach(async () => {
     await authzTest.testReset();
@@ -188,12 +189,13 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     );
     expect(ackMgr.status).toBe(200);
 
+    // Only Ayse acknowledges as Ayse (WP-13), from her own record.
     const ackPerson = await exports.default.fetch(
-      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/covenants/${cov.id}/acknowledge`,
+      `https://hr.2earl.com/v1/orgs/org_people/me/covenants/${cov.id}/acknowledge`,
       {
         method: 'POST',
-        headers: { authorization: token, 'content-type': 'application/json' },
-        body: JSON.stringify({ party: 'person' }),
+        headers: { authorization: ayseToken, 'content-type': 'application/json' },
+        body: '{}',
       },
     );
     expect(ackPerson.status).toBe(200);
@@ -259,10 +261,10 @@ describe('People Directory, Onboarding, Leave & Audit', () => {
     const nas = (await nasRes.json()) as { id: string };
 
     const reflectRes = await exports.default.fetch(
-      `https://hr.2earl.com/v1/orgs/org_people/people/${person.id}/naseehah/${nas.id}/reflect`,
+      `https://hr.2earl.com/v1/orgs/org_people/me/naseehah/${nas.id}/reflect`,
       {
         method: 'POST',
-        headers: { authorization: token, 'content-type': 'application/json' },
+        headers: { authorization: ayseToken, 'content-type': 'application/json' },
         body: JSON.stringify({
           person_reflection: 'Grateful for the sincere counsel; excited for Q1 research.',
         }),

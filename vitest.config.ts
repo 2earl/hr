@@ -157,14 +157,20 @@ const loginStandIn = {
       async validateToken(_resource, token) {
         if (state.down) throw new Error('login_down');
         // Format: t:<userId>:<orgId>:<scope1,scope2>
-        if (token.startsWith('t:')) {
-          const [, userId, orgId, scopesRaw] = token.split(':');
+        // Format: sa:<id>:<orgId>:<scopes> is a service account's token.
+        if (token.startsWith('t:') || token.startsWith('sa:')) {
+          const [kind, userId, orgId, scopesRaw] = token.split(':');
           return {
             userId,
             clientId: 'test-client',
             scope: scopesRaw ? scopesRaw.split(',') : ['hr:console'],
             expiresAt: Math.floor(Date.now() / 1000) + 900,
-            props: { org: orgId || null, aal2At: Math.floor(Date.now() / 1000), sid: 'sid_test_1' },
+            props: {
+              org: orgId || null,
+              aal2At: Math.floor(Date.now() / 1000),
+              sid: 'sid_test_1',
+              ...(kind === 'sa' ? { kind: 'service_account' } : {}),
+            },
           };
         }
         return state.tokens.get(token) ?? null;

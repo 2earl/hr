@@ -1,8 +1,17 @@
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { systemClock } from '../adapters/system';
 import { appendAudit } from '../audit';
 import { requireAuth } from '../auth/oidc';
 import { requirePermission } from '../authz';
+import {
+  canAcknowledgeCovenant,
+  canReadLedger,
+  canReadNaseehah,
+  canRecordAbout,
+  canSpeakAsPerson,
+} from '../domain/trust-ledger';
+import { capacitiesFor, loadLedgerPerson } from '../ledger';
+import { acknowledgeCovenant, exportPersonRecord, reflectOnNaseehah } from './ledger-actions';
 import { newId } from '../crypto';
 import {
   defaultOnboardingTasks,
@@ -252,7 +261,9 @@ peopleRoutes.post(
 /** GDPR / KVKK data portability export for a person */
 peopleRoutes.get(
   '/v1/orgs/:orgId/people/:personId/export',
-  requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
+  // A full export holds private counsel and pay: people stewards only. The person exports
+  // their own record at `GET /v1/orgs/:orgId/me/export`.
+  requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
   async (c) => {
     const orgId = c.req.param('orgId');
     const personId = c.req.param('personId');
@@ -261,27 +272,7 @@ peopleRoutes.get(
       .first<PersonRow>();
     if (!person) return problem(c, 404, 'person_not_found');
 
-    const [tasks, balances, requests] = await c.env.DB.batch([
-      c.env.DB.prepare('SELECT * FROM onboarding_tasks WHERE org_id = ? AND person_id = ?').bind(
-        orgId,
-        personId,
-      ),
-      c.env.DB.prepare('SELECT * FROM leave_balances WHERE org_id = ? AND person_id = ?').bind(
-        orgId,
-        personId,
-      ),
-      c.env.DB.prepare('SELECT * FROM leave_requests WHERE org_id = ? AND person_id = ?').bind(
-        orgId,
-        personId,
-      ),
-    ]);
-
-    return c.json({
-      person,
-      onboarding_tasks: tasks?.results ?? [],
-      leave_balances: balances?.results ?? [],
-      leave_requests: requests?.results ?? [],
-    });
+    return c.json(await exportPersonRecord(c.env.DB, orgId, person));
   },
 );
 
@@ -333,17 +324,36 @@ peopleRoutes.post('/v1/orgs/:orgId/scim/sync', requirePermission('hr:org.admin')
   return c.json({ ok: true, updated });
 });
 
+/**
+ * The trust ledger (WP-13): covenants, check-ins and Naseehah reviews are about one person.
+ * `hr:people.read` lets a route be reached; who may see or act on a given person's ledger is
+ * decided by `src/domain/trust-ledger.ts` (the person, their manager, people stewards).
+ */
+async function ledgerAccess(c: Context<AppEnv>) {
+  const orgId = c.req.param('orgId') ?? '';
+  const personId = c.req.param('personId') ?? '';
+  const person = await loadLedgerPerson(c.env.DB, orgId, personId);
+  if (!person) return { error: problem(c, 404, 'person_not_found') } as const;
+  try {
+    const { viewer, capacities } = await capacitiesFor(c, orgId, person);
+    return { orgId, personId, person, viewer, capacities } as const;
+  } catch {
+    return { error: problem(c, 503, 'auth_unavailable') } as const;
+  }
+}
+
 /** Amanah Covenants (clear mutual role expectations, zero gharar) */
 peopleRoutes.get(
   '/v1/orgs/:orgId/people/:personId/covenants',
   requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
   async (c) => {
-    const orgId = c.req.param('orgId');
-    const personId = c.req.param('personId');
+    const access = await ledgerAccess(c);
+    if ('error' in access) return access.error;
+    if (!canReadLedger(access.capacities)) return problem(c, 403, 'not_your_ledger');
     const rows = await c.env.DB.prepare(
       'SELECT * FROM amanah_covenants WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
     )
-      .bind(orgId, personId)
+      .bind(access.orgId, access.personId)
       .all();
     return c.json({ covenants: rows.results });
   },
@@ -353,14 +363,11 @@ peopleRoutes.post(
   '/v1/orgs/:orgId/people/:personId/covenants',
   requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
   async (c) => {
-    const orgId = c.req.param('orgId');
-    const personId = c.req.param('personId');
+    const access = await ledgerAccess(c);
+    if ('error' in access) return access.error;
+    if (!canRecordAbout(access.capacities)) return problem(c, 403, 'own_ledger');
+    const { orgId, personId } = access;
     const auth = getAuth(c);
-
-    const person = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
-      .bind(personId, orgId)
-      .first<{ id: string }>();
-    if (!person) return problem(c, 404, 'person_not_found');
 
     const body = await readJson(c);
     if (!body) return problem(c, 400, 'invalid_json');
@@ -408,36 +415,15 @@ peopleRoutes.post(
   '/v1/orgs/:orgId/people/:personId/covenants/:covenantId/acknowledge',
   requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
   async (c) => {
-    const orgId = c.req.param('orgId');
-    const personId = c.req.param('personId');
-    const covenantId = c.req.param('covenantId');
-    const auth = getAuth(c);
     const body = await readJson(c);
     const party = body?.party;
     if (party !== 'manager' && party !== 'person') return problem(c, 422, 'invalid_party');
-
-    const now = systemClock.now();
-    const col = party === 'manager' ? 'manager_acknowledged_at' : 'person_acknowledged_at';
-    const res = await c.env.DB.prepare(
-      `UPDATE amanah_covenants SET ${col} = ?, updated_at = ? WHERE id = ? AND person_id = ? AND org_id = ?`,
-    )
-      .bind(now, now, covenantId, personId, orgId)
-      .run();
-
-    if (!res.meta.changes) return problem(c, 404, 'covenant_not_found');
-
-    await appendAudit(c.env.DB, {
-      org_id: orgId,
-      at: now,
-      actor_type: auth.subject.type,
-      actor_id: auth.subject.id,
-      action: 'covenant.acknowledged',
-      target_type: 'person',
-      target_id: personId,
-      detail: { covenant_id: covenantId, party },
-    });
-
-    return c.json({ id: covenantId, party, acknowledged_at: now });
+    const access = await ledgerAccess(c);
+    if ('error' in access) return access.error;
+    if (!canAcknowledgeCovenant(access.capacities, party)) {
+      return problem(c, 403, 'not_this_party');
+    }
+    return acknowledgeCovenant(c, access.orgId, access.personId, c.req.param('covenantId'), party);
   },
 );
 
@@ -446,12 +432,13 @@ peopleRoutes.get(
   '/v1/orgs/:orgId/people/:personId/checkins',
   requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
   async (c) => {
-    const orgId = c.req.param('orgId');
-    const personId = c.req.param('personId');
+    const access = await ledgerAccess(c);
+    if ('error' in access) return access.error;
+    if (!canReadLedger(access.capacities)) return problem(c, 403, 'not_your_ledger');
     const rows = await c.env.DB.prepare(
       'SELECT * FROM shura_checkins WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
     )
-      .bind(orgId, personId)
+      .bind(access.orgId, access.personId)
       .all();
     return c.json({ checkins: rows.results });
   },
@@ -461,14 +448,11 @@ peopleRoutes.post(
   '/v1/orgs/:orgId/people/:personId/checkins',
   requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
   async (c) => {
-    const orgId = c.req.param('orgId');
-    const personId = c.req.param('personId');
+    const access = await ledgerAccess(c);
+    if ('error' in access) return access.error;
+    if (!canRecordAbout(access.capacities)) return problem(c, 403, 'own_ledger');
+    const { orgId, personId } = access;
     const auth = getAuth(c);
-
-    const person = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
-      .bind(personId, orgId)
-      .first<{ id: string }>();
-    if (!person) return problem(c, 404, 'person_not_found');
 
     const body = await readJson(c);
     if (!body) return problem(c, 400, 'invalid_json');
@@ -519,14 +503,18 @@ peopleRoutes.get(
   '/v1/orgs/:orgId/people/:personId/naseehah',
   requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
   async (c) => {
-    const orgId = c.req.param('orgId');
-    const personId = c.req.param('personId');
+    const access = await ledgerAccess(c);
+    if ('error' in access) return access.error;
     const rows = await c.env.DB.prepare(
       'SELECT * FROM naseehah_reviews WHERE org_id = ? AND person_id = ? ORDER BY created_at DESC',
     )
-      .bind(orgId, personId)
-      .all();
-    return c.json({ reviews: rows.results });
+      .bind(access.orgId, access.personId)
+      .all<{ author_id: string }>();
+    // Private counsel: each review is shown only to those who may read that review.
+    const reviews = rows.results.filter((r) =>
+      canReadNaseehah(access.capacities, access.viewer, r),
+    );
+    return c.json({ reviews });
   },
 );
 
@@ -534,14 +522,11 @@ peopleRoutes.post(
   '/v1/orgs/:orgId/people/:personId/naseehah',
   requirePermission('hr:people.write', { type: 'person', param: 'personId' }),
   async (c) => {
-    const orgId = c.req.param('orgId');
-    const personId = c.req.param('personId');
+    const access = await ledgerAccess(c);
+    if ('error' in access) return access.error;
+    if (!canRecordAbout(access.capacities)) return problem(c, 403, 'own_ledger');
+    const { orgId, personId } = access;
     const auth = getAuth(c);
-
-    const person = await c.env.DB.prepare('SELECT id FROM people WHERE id = ? AND org_id = ?')
-      .bind(personId, orgId)
-      .first<{ id: string }>();
-    if (!person) return problem(c, 404, 'person_not_found');
 
     const body = await readJson(c);
     if (!body) return problem(c, 400, 'invalid_json');
@@ -591,38 +576,9 @@ peopleRoutes.post(
   '/v1/orgs/:orgId/people/:personId/naseehah/:reviewId/reflect',
   requirePermission('hr:people.read', { type: 'person', param: 'personId' }),
   async (c) => {
-    const orgId = c.req.param('orgId');
-    const personId = c.req.param('personId');
-    const reviewId = c.req.param('reviewId');
-    const auth = getAuth(c);
-    const body = await readJson(c);
-    const reflection =
-      typeof body?.person_reflection === 'string'
-        ? body.person_reflection.trim().slice(0, 4000)
-        : '';
-
-    const now = systemClock.now();
-    const res = await c.env.DB.prepare(
-      `UPDATE naseehah_reviews
-       SET person_reflection = ?, acknowledged_at = ?, updated_at = ?
-       WHERE id = ? AND person_id = ? AND org_id = ?`,
-    )
-      .bind(reflection, now, now, reviewId, personId, orgId)
-      .run();
-
-    if (!res.meta.changes) return problem(c, 404, 'review_not_found');
-
-    await appendAudit(c.env.DB, {
-      org_id: orgId,
-      at: now,
-      actor_type: auth.subject.type,
-      actor_id: auth.subject.id,
-      action: 'naseehah.reflected',
-      target_type: 'person',
-      target_id: personId,
-      detail: { review_id: reviewId },
-    });
-
-    return c.json({ id: reviewId, acknowledged_at: now });
+    const access = await ledgerAccess(c);
+    if ('error' in access) return access.error;
+    if (!canSpeakAsPerson(access.capacities)) return problem(c, 403, 'not_this_party');
+    return reflectOnNaseehah(c, access.orgId, access.personId, c.req.param('reviewId'));
   },
 );

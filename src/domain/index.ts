@@ -5,4 +5,5 @@ export * from './payroll';
 export * from './people';
 export * from './recruiting';
 export * from './stewardship';
+export * from './trust-ledger';
 export * from './types';
