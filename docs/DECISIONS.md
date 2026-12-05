@@ -62,3 +62,11 @@ revisited; the code and tests name the rule.
 - Opt-in per organization, not default: publishing performance is the organization's choice.
   Shown only from five settled applications in 180 days so no single candidate's case can be read
   out of it. The wording avoids Turkish case suffixes after a percentage ("oran: %60").
+
+## 2026-12-05 — Interviews (WP-42)
+
+- Four-step evidence scale (no evidence · some · meets · strong evidence) with no middle option,
+  rated per criterion and left blank when unsure. No total across criteria and no comparison
+  across candidates: the spread is shown per criterion for people to discuss.
+- Independence applies to named interviewers only; recruiters and hiring managers who don't
+  interview see every review.

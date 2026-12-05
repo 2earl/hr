@@ -1331,6 +1331,21 @@ export interface WorkspaceText {
   exportAll: string;
   exportAllLede: string;
   hiringManager: string;
+  criteria: string;
+  criteriaHint: string;
+  criteriaPlaceholder: string;
+  interviewers: string;
+  interviewer: string;
+  addInterviewer: string;
+  removeInterviewer: string;
+  noInterviewers: string;
+  reviewed: string;
+  reviewWaiting: string;
+  independentNote: string;
+  reviewsHidden: (n: number) => string;
+  rateCriteria: string;
+  ratings: [string, string, string, string];
+  spreadTitle: string;
   publishPromises: string;
   hiringManagerIs: (name: string) => string;
   digest: {
@@ -1524,6 +1539,24 @@ const WORKSPACE_TR: WorkspaceText = {
     notConfigured: 'Hizmet anahtarı henüz tanımlı değil; açık olsa da yardım çalışmaz.',
     usage: (n) => `Bu ay ${n.toLocaleString('tr-TR')} istek`,
   },
+  criteria: 'Değerlendirme ölçütleri (her satıra bir tane)',
+  criteriaHint:
+    'Her görüşmeci bu ölçütleri gördüğü kanıta göre puanlar. Yalnızca işle ilgili ölçütler yazın; en fazla 8.',
+  criteriaPlaceholder:
+    'Muhasebe kayıtlarında titizlik\nVergi mevzuatı bilgisi\nEkiple açık iletişim',
+  interviewers: 'Görüşmeciler',
+  interviewer: 'Görüşmeci',
+  addInterviewer: 'Görüşmeci ekle',
+  removeInterviewer: 'Çıkar',
+  noInterviewers: 'Henüz görüşmeci atanmadı.',
+  reviewed: 'değerlendirdi',
+  reviewWaiting: 'değerlendirmesi bekleniyor',
+  independentNote:
+    'Her görüşmeci, diğerlerininkini görmeden kendi değerlendirmesini yazar; böylece ilk duyulan görüş herkesin görüşü olmaz.',
+  reviewsHidden: (n) => `${n} değerlendirme var. Kendi değerlendirmenizi yazdığınızda görünecek.`,
+  rateCriteria: 'Ölçütler (gördüğünüz kanıta göre; emin değilseniz boş bırakın)',
+  ratings: ['Kanıt yok', 'Kısmen', 'Karşılıyor', 'Güçlü kanıt'],
+  spreadTitle: 'Görüşlerin dağılımı',
   publishPromises:
     'Adaylara yanıt sicilimizi kariyer sayfasında göster (en az 5 başvurudan sonra; kişi bilgisi içermez)',
   hiringManager: 'İşe alım sorumlusu (gecikenler sabah e-postasıyla ona da gider)',
@@ -1762,6 +1795,25 @@ const WORKSPACE_EN: WorkspaceText = {
     notConfigured: 'The service key isn’t set yet; AI help won’t work even when on.',
     usage: (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'request' : 'requests'} this month`,
   },
+  criteria: 'Review criteria (one per line)',
+  criteriaHint:
+    'Every interviewer rates these on the evidence they saw. Write only job-related criteria; at most 8.',
+  criteriaPlaceholder:
+    'Care with the books\nKnowledge of tax rules\nClear communication with the team',
+  interviewers: 'Interviewers',
+  interviewer: 'Interviewer',
+  addInterviewer: 'Add interviewer',
+  removeInterviewer: 'Remove',
+  noInterviewers: 'No interviewers named yet.',
+  reviewed: 'reviewed',
+  reviewWaiting: 'review waiting',
+  independentNote:
+    'Each interviewer writes their review without seeing the others’, so the first opinion heard doesn’t become everyone’s.',
+  reviewsHidden: (n) =>
+    `${n} ${n === 1 ? 'review is' : 'reviews are'} in. They appear once you write yours.`,
+  rateCriteria: 'Criteria (on the evidence you saw; leave blank if unsure)',
+  ratings: ['No evidence', 'Some', 'Meets', 'Strong evidence'],
+  spreadTitle: 'How the views spread',
   publishPromises:
     'Show candidates our answer track record on the careers pages (from 5 applications up; no personal data)',
   hiringManager: 'Hiring manager (also gets late answers in the morning email)',
@@ -1878,6 +1930,10 @@ const UI_TR: UiMessages = {
     invalid_kind: ['Mesaj türünü seçin.', 'kind'],
     invalid_end_date: ['Son çalışma gününü seçin.', 'end_date'],
     invalid_hiring_manager: ['İşe alım sorumlusunu ekipten seçin.', 'hiring_manager_id'],
+    invalid_criteria: ['Her satıra bir ölçüt yazın (2–80 karakter).', 'criteria'],
+    too_many_criteria: ['En fazla 8 ölçüt yazın.', 'criteria'],
+    invalid_ratings: ['Ölçüt puanları 1 ile 4 arasında olmalı.'],
+    invalid_interviewer: ['Görüşmeciyi ekipten seçin.', 'person_id'],
     end_before_start: ['Son gün, işe başlama tarihinden önce olamaz.', 'end_date'],
     invalid_leaving_reason: ['Bir neden türü seçin.', 'reason'],
     invalid_name: ['Ad 2 ile 120 karakter arasında olmalı.', 'full_name', 'name'],
@@ -1959,6 +2015,10 @@ const UI_EN: UiMessages = {
     invalid_kind: ['Choose the kind of message.', 'kind'],
     invalid_end_date: ['Choose the last working day.', 'end_date'],
     invalid_hiring_manager: ['Choose the hiring manager from the team.', 'hiring_manager_id'],
+    invalid_criteria: ['Write one criterion per line (2–80 characters).', 'criteria'],
+    too_many_criteria: ['Write at most 8 criteria.', 'criteria'],
+    invalid_ratings: ['Criterion ratings are from 1 to 4.'],
+    invalid_interviewer: ['Choose the interviewer from the team.', 'person_id'],
     end_before_start: ['The last day can’t be before the start date.', 'end_date'],
     invalid_leaving_reason: ['Choose a reason.', 'reason'],
     invalid_name: ['The name must be 2 to 120 characters.', 'full_name', 'name'],
@@ -2067,6 +2127,8 @@ export interface MailText {
   leaveRequestedSubject: (name: string) => string;
   leaveRequestedBody: (name: string, from: string, to: string) => string[];
   open: string;
+  interviewSubject: (job: string) => string;
+  interviewBody: (job: string) => string[];
   digestSubject: (n: number) => string;
   digestIntro: string;
   digestItem: (item: import('./domain/digest').DigestItem, date: (iso: string) => string) => string;
@@ -2108,6 +2170,11 @@ const MAIL_TR: MailText = {
     `${name}, ${from} – ${to} için izin istedi. Söz karnesinde izinlerin 3 gün içinde karara bağlanması bekleniyor.`,
   ],
   open: 'İK’da aç',
+  interviewSubject: (job) => `“${job}” için bir görüşme değerlendirmesi sizi bekliyor`,
+  interviewBody: (job) => [
+    `“${job}” pozisyonundaki bir adayla görüşmeniz ve değerlendirmenizi yazmanız istendi.`,
+    'Değerlendirmenizi, diğerlerininkini görmeden, işin ölçütlerine ve gördüğünüz kanıta göre yazın; diğerleri ancak siz yazdıktan sonra görünür.',
+  ],
   digestSubject: (n) => `Bugün sizi bekleyen ${n} söz`,
   digestIntro: 'Başkalarına verilmiş ve bugün sizden bir adım bekleyen sözler:',
   digestItem: (item, date) => {
@@ -2122,6 +2189,8 @@ const MAIL_TR: MailText = {
         return 'Emanet sözleşmenizi okuyup kabul etmeniz bekleniyor.';
       case 'covenant_for_report':
         return `${item.name} için emanet sözleşmesini sizin de kabul etmeniz bekleniyor.`;
+      case 'review_due':
+        return `“${item.job}”: ${item.count} görüşme değerlendirmeniz bekleniyor.`;
     }
   },
   digestOptOut: 'Bu e-postaları “Kaydım” sayfasından kapatabilirsiniz.',
@@ -2151,6 +2220,11 @@ const MAIL_EN: MailText = {
     `${name} asked for time off from ${from} to ${to}. The promise report expects leave to be decided within 3 days.`,
   ],
   open: 'Open in HR',
+  interviewSubject: (job) => `An interview review for “${job}” waits for you`,
+  interviewBody: (job) => [
+    `You’ve been asked to interview a candidate for “${job}” and write your review.`,
+    'Write it on the evidence for the role’s criteria, before seeing anyone else’s; the others appear once yours is in.',
+  ],
   digestSubject: (n) => `${n} ${n === 1 ? 'promise waits' : 'promises wait'} for you today`,
   digestIntro: 'Promises made to others that wait for a step from you today:',
   digestItem: (item, date) => {
@@ -2165,6 +2239,8 @@ const MAIL_EN: MailText = {
         return 'Your covenant waits for you to read and accept it.';
       case 'covenant_for_report':
         return `${item.name}’s covenant waits for your acceptance too.`;
+      case 'review_due':
+        return `“${item.job}”: ${item.count} interview ${item.count === 1 ? 'review waits' : 'reviews wait'} for you.`;
     }
   },
   digestOptOut: 'You can turn these emails off on “My record”.',

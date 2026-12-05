@@ -10,7 +10,8 @@ export type DigestItem =
   | { kind: 'leave_to_decide'; name: string }
   | { kind: 'checkin_due'; name: string; milestone: string; due: string; late: boolean }
   | { kind: 'covenant_to_accept' }
-  | { kind: 'covenant_for_report'; name: string };
+  | { kind: 'covenant_for_report'; name: string }
+  | { kind: 'review_due'; job: string; count: number };
 
 export interface DigestPerson {
   id: string;
@@ -36,6 +37,8 @@ export interface DigestInput {
   pendingLeave: readonly { person_id: string }[];
   checkinsRecorded: ReadonlySet<string>;
   covenants: readonly { person_id: string; manager_ack: boolean; person_ack: boolean }[];
+  /** Interviews named but not yet reviewed, per interviewer and opening. */
+  reviewsDue?: readonly { person_id: string; job: string; count: number }[];
 }
 
 /** Recipients (person IDs) and what they owe; people without a linked account or who opted out get nothing. */
@@ -94,6 +97,9 @@ export function buildDigests(input: DigestInput): Map<string, DigestItem[]> {
     if (!cv.person_ack) add(p.id, { kind: 'covenant_to_accept' });
     if (!cv.manager_ack && p.manager_id)
       add(p.manager_id, { kind: 'covenant_for_report', name: p.full_name });
+  }
+  for (const r of input.reviewsDue ?? []) {
+    add(r.person_id, { kind: 'review_due', job: r.job, count: r.count });
   }
   return out;
 }

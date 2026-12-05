@@ -22,6 +22,7 @@ import {
   renderCandidateTemplate,
 } from '../domain/stewardship';
 import { buildPromiseReport, type Ratio } from '../domain/promise-report';
+import { mayReadOthersReviews, parseCriteria, ratingSpread } from '../domain/scorecard';
 import { dueCheckins, milestoneDueDates } from '../domain/trust-ledger';
 import type { CandidateStage } from '../domain/types';
 import type { ConsoleText, Dictionary, Lang, PeopleOpsText, WorkspaceText } from '../i18n';
@@ -583,7 +584,7 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
   const { db, org, ws, text, lang } = ctx;
   const job = await db
     .prepare(
-      `SELECT j.id, j.title, j.description, j.status, j.blind_review, j.hiring_manager_id,
+      `SELECT j.id, j.title, j.description, j.status, j.blind_review, j.hiring_manager_id, j.criteria_json,
               p.full_name AS hiring_manager_name
        FROM jobs j LEFT JOIN people p ON p.id = j.hiring_manager_id AND p.org_id = j.org_id
        WHERE j.id = ? AND j.org_id = ?`,
@@ -597,6 +598,7 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
       blind_review: number;
       hiring_manager_id: string | null;
       hiring_manager_name: string | null;
+      criteria_json: string;
     }>();
   if (!job) return null;
   const managers = ctx.can.has('hr:jobs.write') ? await hiringManagerOptions(ctx) : [];
@@ -610,6 +612,7 @@ export async function renderBoard(ctx: PageCtx, jobId: string): Promise<string |
           inner: `${input('title', text.jobTitle, 'text', `id="edit-job-title" required minlength="2" maxlength="140" value="${escHtml(job.title)}"`)}
           <label class="field"><span>${escHtml(text.description)}</span><textarea id="edit-job-description" name="description" required minlength="10" maxlength="20000" rows="8">${escHtml(job.description)}</textarea></label>
           ${selectWith('hiring_manager_id', ws.hiringManager, managers, job.hiring_manager_id ?? '')}
+          <label class="field"><span>${escHtml(ws.criteria)}</span><textarea name="criteria" rows="4" maxlength="800" placeholder="${escHtml(ws.criteriaPlaceholder)}">${escHtml(parseCriteria(job.criteria_json).join('\n'))}</textarea><small class="muted">${escHtml(ws.criteriaHint)}</small></label>
           <label class="check"><input type="checkbox" name="blind_review"${job.blind_review ? ' checked' : ''} /> <span>${escHtml(ws.blindReview)}</span></label>`,
         },
       )}${postingHelpers(ctx, 'edit-job')}</div></details>`
@@ -737,15 +740,16 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
     .prepare(
       `SELECT c.id, c.full_name, c.email, c.phone, c.linkedin_url, c.portfolio_url, c.meet_first_note,
               c.stage, c.closure_reason, c.sla_due_at, c.last_responded_at, c.created_at, c.job_id,
-              j.title AS job_title, j.blind_review
+              j.title AS job_title, j.blind_review, j.criteria_json
        FROM candidates c JOIN jobs j ON j.id = c.job_id AND j.org_id = c.org_id
        WHERE c.id = ? AND c.org_id = ?`,
     )
     .bind(candidateId, org.id)
-    .first<CandRow & { job_title: string; blind_review: number }>();
+    .first<CandRow & { job_title: string; blind_review: number; criteria_json: string }>();
   if (!raw) return null;
   const cand = blindName(raw, raw.blind_review === 1);
-  const [msgs, fbs, tps] = await db.batch([
+  const criteria = parseCriteria(raw.criteria_json);
+  const [msgs, fbs, tps, ivs, team] = await db.batch([
     db
       .prepare(
         'SELECT kind, subject, body, sent_at FROM candidate_messages WHERE org_id = ? AND candidate_id = ? ORDER BY sent_at DESC',
@@ -753,7 +757,10 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
       .bind(org.id, raw.id),
     db
       .prepare(
-        'SELECT stage, score, recommendation, notes, credit_posture, blame_posture, correction_response, ghiba_restraint, created_at FROM candidate_feedback WHERE org_id = ? AND candidate_id = ? ORDER BY created_at DESC',
+        `SELECT f.author_id, p.full_name AS author_name, f.stage, f.score, f.recommendation, f.notes,
+                f.credit_posture, f.blame_posture, f.correction_response, f.ghiba_restraint, f.ratings_json, f.created_at
+         FROM candidate_feedback f LEFT JOIN people p ON p.user_id = f.author_id AND p.org_id = f.org_id
+         WHERE f.org_id = ? AND f.candidate_id = ? ORDER BY f.created_at DESC`,
       )
       .bind(org.id, raw.id),
     db
@@ -761,6 +768,18 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
         'SELECT context, adab_signal, promise_kept, note, created_at FROM firasah_touchpoints WHERE org_id = ? AND candidate_id = ? ORDER BY created_at DESC',
       )
       .bind(org.id, raw.id),
+    db
+      .prepare(
+        `SELECT p.id, p.full_name, p.user_id FROM candidate_interviewers ci
+         JOIN people p ON p.id = ci.person_id AND p.org_id = ci.org_id
+         WHERE ci.org_id = ? AND ci.candidate_id = ? ORDER BY ci.assigned_at`,
+      )
+      .bind(org.id, raw.id),
+    db
+      .prepare(
+        "SELECT id, full_name FROM people WHERE org_id = ? AND status != 'terminated' ORDER BY full_name LIMIT 500",
+      )
+      .bind(org.id),
   ]);
   const messages = (msgs?.results ?? []) as {
     kind: string;
@@ -846,42 +865,148 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
     { count: messages.length },
   );
 
-  const reviewList = reviews
+  // Independent interviews (WP-42): named interviewers; an interviewer sees the others' reviews
+  // only after writing their own.
+  const interviewers = (ivs?.results ?? []) as {
+    id: string;
+    full_name: string;
+    user_id: string | null;
+  }[];
+  const reviewedBy = new Set(reviews.map((f) => String(f.author_id)));
+  const isInterviewer = interviewers.some((i) => i.user_id === ctx.userId);
+  const othersVisible = mayReadOthersReviews({
+    isInterviewer,
+    hasReviewed: reviewedBy.has(ctx.userId),
+  });
+  const visibleReviews = othersVisible
+    ? reviews
+    : reviews.filter((f) => String(f.author_id) === ctx.userId);
+  const ratingWord = (n: number) => ws.ratings[n - 1] ?? String(n);
+  const ratingsOf = (f: Record<string, string | number | null>): Record<string, number> => {
+    try {
+      return JSON.parse(String(f.ratings_json ?? '{}')) as Record<string, number>;
+    } catch {
+      return {};
+    }
+  };
+  const interviewersPanel = panel(
+    ws.interviewers,
+    `${
+      interviewers.length
+        ? `<ul class="checks">${interviewers
+            .map(
+              (i) =>
+                `<li class="${i.user_id && reviewedBy.has(i.user_id) ? 'done' : ''}"><span>${escHtml(i.full_name)} · <span class="muted">${escHtml(i.user_id && reviewedBy.has(i.user_id) ? ws.reviewed : ws.reviewWaiting)}</span></span>${
+                  writer
+                    ? apiForm({
+                        api: `${api}/interviewers/${encodeURIComponent(i.id)}`,
+                        method: 'DELETE',
+                        submit: ws.removeInterviewer,
+                        error: text.saveFailed,
+                        quiet: true,
+                      })
+                    : ''
+                }</li>`,
+            )
+            .join('')}</ul>`
+        : `<p class="muted">${escHtml(ws.noInterviewers)}</p>`
+    }${
+      writer && open
+        ? apiForm({
+            api: `${api}/interviewers`,
+            submit: ws.addInterviewer,
+            error: text.saveFailed,
+            quiet: true,
+            inner: select(
+              'person_id',
+              ws.interviewer,
+              ((team?.results ?? []) as { id: string; full_name: string }[])
+                .filter((p) => !interviewers.some((i) => i.id === p.id))
+                .map((p): [string, string] => [p.id, p.full_name]),
+            ),
+          })
+        : ''
+    }<p class="muted">${escHtml(ws.independentNote)}</p>`,
+  );
+  const spread =
+    othersVisible && criteria.length && reviews.length
+      ? `<div class="notice" style="margin-bottom:0.75rem"><strong>${escHtml(ws.spreadTitle)}</strong>${ratingSpread(
+          criteria,
+          reviews.map(ratingsOf),
+        )
+          .map(
+            (r) =>
+              `<p style="margin:0.3rem 0 0">${escHtml(r.criterion)}: <span class="muted">${r.counts
+                .map((n, i) => `${escHtml(ratingWord(i + 1))} ${n}`)
+                .join(' · ')}</span></p>`,
+          )
+          .join('')}</div>`
+      : '';
+
+  const reviewList = visibleReviews
     .map(
       (
         f,
-      ) => `<div class="notice" style="margin-bottom:0.5rem"><strong>${opt(`recommendation.${String(f.recommendation)}`)}</strong> · ${Number(f.score)}/5 · <span class="muted">${escHtml(stageWord(ctx, String(f.stage)))} · ${day(Number(f.created_at))}</span>
+      ) => `<div class="notice" style="margin-bottom:0.5rem"><strong>${opt(`recommendation.${String(f.recommendation)}`)}</strong> · ${Number(f.score)}/5 · <span class="muted">${f.author_name ? `${escHtml(String(f.author_name))} · ` : ''}${escHtml(stageWord(ctx, String(f.stage)))} · ${day(Number(f.created_at))}</span>
+        ${Object.entries(ratingsOf(f))
+          .map(
+            ([k, v]) =>
+              `<p class="muted" style="margin:0.3rem 0 0">${escHtml(k)}: ${escHtml(ratingWord(v))}</p>`,
+          )
+          .join('')}
         ${f.notes ? `<p style="white-space:pre-line;margin:0.4rem 0 0">${escHtml(String(f.notes))}</p>` : ''}
         <p class="muted" style="margin:0.4rem 0 0">${markers.flatMap(([k]) => (f[k] ? [opt(`${k}.${String(f[k])}`)] : [])).join(' · ')}</p></div>`,
     )
     .join('');
-  const reviewForm = writer
-    ? `<details${reviews.length ? '' : ' open'}><summary>${escHtml(ops.writeReview)}</summary>${apiForm(
-        {
-          api: `${api}/feedback`,
-          submit: ops.writeReview,
-          error: text.saveFailed,
-          number: 'score',
-          extra: {
-            stage: raw.stage === 'archived' || raw.stage === 'hired' ? 'interview' : raw.stage,
-          },
-          quiet: canHire,
-          inner: `<div class="row">${select(
-            'recommendation',
-            ops.recommendation,
-            (['strong_yes', 'yes', 'neutral', 'no', 'strong_no'] as const).map(
-              (k): [string, string] => [k, ops.options[`recommendation.${k}`] ?? k],
-            ),
-          )}${input('score', ops.score, 'number', 'required min="1" max="5" step="1"')}</div>
+  const reviewForm =
+    (writer || isInterviewer) && !reviewedBy.has(ctx.userId)
+      ? `<details${reviews.length && !isInterviewer ? '' : ' open'}><summary>${escHtml(ops.writeReview)}</summary>${apiForm(
+          {
+            api: `${api}/feedback`,
+            submit: ops.writeReview,
+            error: text.saveFailed,
+            number: 'score',
+            extra: {
+              stage: raw.stage === 'archived' || raw.stage === 'hired' ? 'interview' : raw.stage,
+            },
+            quiet: canHire,
+            inner: `<div class="row">${select(
+              'recommendation',
+              ops.recommendation,
+              (['strong_yes', 'yes', 'neutral', 'no', 'strong_no'] as const).map(
+                (k): [string, string] => [k, ops.options[`recommendation.${k}`] ?? k],
+              ),
+            )}${input('score', ops.score, 'number', 'required min="1" max="5" step="1"')}</div>
+          ${
+            criteria.length
+              ? `<p class="muted">${escHtml(ws.rateCriteria)}</p><div class="row">${criteria
+                  .map((cr, i) =>
+                    selectWith(
+                      `r_${i}`,
+                      cr,
+                      [
+                        ['', '—'],
+                        ...[1, 2, 3, 4].map((n): [string, string] => [String(n), ratingWord(n)]),
+                      ],
+                      '',
+                    ),
+                  )
+                  .join('')}</div>`
+              : ''
+          }
           <label class="field"><span>${escHtml(ops.notes)}</span><textarea name="notes" maxlength="5000" rows="3"></textarea></label>
           <p class="muted">${escHtml(ops.observationsHint)}</p>
           <div class="row">${markers.map(([k, values]) => selectWith(k, ops.markers[k], [['', '—'], ...values.map((v): [string, string] => [v, ops.options[`${k}.${v}`] ?? v])], '')).join('')}</div>`,
-        },
-      )}</details>`
-    : '';
+          },
+        )}</details>`
+      : '';
+  const hiddenNote =
+    !othersVisible && reviews.length > visibleReviews.length
+      ? `<p class="notice">${escHtml(ws.reviewsHidden(reviews.length - visibleReviews.length))}</p>`
+      : '';
   const reviewsPanel = panel(
     ops.feedback,
-    `${reviewList || `<p class="muted">${escHtml(text.nothingYet)}</p>`}${reviewForm}`,
+    `${hiddenNote}${spread}${reviewList || (hiddenNote ? '' : `<p class="muted">${escHtml(text.nothingYet)}</p>`)}${reviewForm}`,
     { count: reviews.length },
   );
 
@@ -999,7 +1124,7 @@ export async function renderCandidate(ctx: PageCtx, candidateId: string): Promis
 
   return `<p><a href="${sectionHref('jobs', lang, `&job=${encodeURIComponent(raw.job_id)}`)}">← ${escHtml(raw.job_title)}</a></p>
     ${pageHead(cand.full_name, ws.statusPageNote)}
-    <div class="split"><div>${application}${thread}${reviewsPanel}${mirror}${touchPanel}</div><aside>${aside}</aside></div>`;
+    <div class="split"><div>${application}${thread}${interviewersPanel}${reviewsPanel}${mirror}${touchPanel}</div><aside>${aside}</aside></div>`;
 }
 
 // ---------------------------------------------------------------------------------------------
