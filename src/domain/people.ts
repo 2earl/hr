@@ -80,18 +80,25 @@ export interface OnboardingTaskTemplate {
   category: OnboardingCategory;
 }
 
+/** Default onboarding tasks, in Turkish (the default language for what a person sees). */
 export function defaultOnboardingTasks(
   employmentType: PeopleEmploymentType,
 ): OnboardingTaskTemplate[] {
   const base: OnboardingTaskTemplate[] = [
-    { title: 'Complete KVKK / GDPR employee privacy notice', category: 'compliance' },
-    { title: 'Verify 2earl Login & passkey / MFA setup', category: 'it' },
-    { title: '1:1 welcome meeting with manager', category: 'team' },
+    { title: 'KVKK / GDPR çalışan aydınlatma metnini okuyup onaylayın', category: 'compliance' },
+    {
+      title: '2earl Login hesabınızı ve geçiş anahtarı / iki adımlı doğrulamayı kurun',
+      category: 'it',
+    },
+    { title: 'Yöneticinizle birebir tanışma görüşmesi', category: 'team' },
   ];
   if (employmentType === 'contractor') {
-    base.push({ title: 'Upload signed service agreement & NDA', category: 'compliance' });
+    base.push({
+      title: 'İmzalı hizmet sözleşmesini ve gizlilik sözleşmesini yükleyin',
+      category: 'compliance',
+    });
   } else {
-    base.push({ title: 'Review handbook and leave policy', category: 'general' });
+    base.push({ title: 'Çalışan el kitabını ve izin politikasını okuyun', category: 'general' });
   }
   return base;
 }

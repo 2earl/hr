@@ -114,3 +114,48 @@ export function validateReflection(
   }
   return { ok: true, data: { person_reflection: reflection } };
 }
+
+export type ScheduledMilestone = 'day_30' | 'day_60' | 'day_90';
+
+export interface DueCheckin {
+  milestone: ScheduledMilestone;
+  /** `YYYY-MM-DD`. */
+  due: string;
+  late: boolean;
+}
+
+const MILESTONE_DAYS: readonly [ScheduledMilestone, number][] = [
+  ['day_30', 30],
+  ['day_60', 60],
+  ['day_90', 90],
+];
+
+function addDays(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const ms = Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1) + days * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * The 30/60/90-day check-ins still owed to a person: those not yet recorded whose day has come
+ * or comes within `horizonDays` of `today` (both `YYYY-MM-DD`), and is no more than 90 days past.
+ * Late ones are marked.
+ */
+export function dueCheckins(
+  startDate: string,
+  today: string,
+  recorded: ReadonlySet<string>,
+  horizonDays = 14,
+): DueCheckin[] {
+  const horizon = addDays(today, horizonDays);
+  // A milestone missed long ago is history, not a reminder.
+  const oldest = addDays(today, -90);
+  const out: DueCheckin[] = [];
+  for (const [milestone, days] of MILESTONE_DAYS) {
+    if (recorded.has(milestone)) continue;
+    const due = addDays(startDate, days);
+    if (due > horizon || due < oldest) continue;
+    out.push({ milestone, due, late: due < today });
+  }
+  return out;
+}

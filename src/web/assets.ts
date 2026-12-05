@@ -10,6 +10,7 @@
  * - `data-success`: message shown in place of the form; `data-redirect`: page to open after;
  *   with neither, the page reloads.
  * - `data-error`: message shown when the request fails.
+ * - `data-confirm`: question asked first; nothing is sent unless the person agrees.
  * Pages with a `<meta name="csrf-token">` (the console) send it as `x-csrf-token`.
  */
 export const FORMS_JS = `'use strict';
@@ -21,6 +22,7 @@ export const FORMS_JS = `'use strict';
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !form.dataset.api) return;
     event.preventDefault();
+    if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) return;
     let body = {};
     for (const [key, value] of new FormData(form)) {
       if (typeof value === 'string' && value.trim() === '') continue;
