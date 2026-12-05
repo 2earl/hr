@@ -59,6 +59,10 @@ export interface ServiceAuthzManifest {
     readonly roles: Readonly<Record<string, SystemRole>>;
     readonly orgDefaults: Readonly<Record<'owner' | 'admin' | 'auditor' | 'member', string>>;
     readonly staffDefaults: Readonly<Record<'owner' | 'admin' | 'support', string>>;
+    /** HR's support side is only for its team on login (login DESIGN §4.58). */
+    readonly teamDefaults: Readonly<
+      Partial<Record<'owner' | 'admin' | 'auditor' | 'member', string>>
+    >;
     readonly scopeGrants: Readonly<Record<HrScope, readonly HrPermission[] | '*'>>;
   };
 }
@@ -180,6 +184,10 @@ export const HR_SERVICE_MANIFEST: ServiceAuthzManifest = {
       owner: 'hr:support',
       admin: 'hr:support',
       support: 'hr:support',
+    },
+    teamDefaults: {
+      owner: 'hr:support',
+      admin: 'hr:support',
     },
     scopeGrants: {
       'hr:console': '*',
