@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
+import { getCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
 import { systemClock } from '../adapters/system';
 import { appendAudit } from '../audit';
-import { escHtml, renderPage } from '../brand';
+import { escHtml, publicTopbar, renderPage } from '../brand';
 import { b64u, newId, sha256Hex } from '../crypto';
 import { HR_SERVICE_MANIFEST } from '../domain/authz-manifest';
 import { validateCandidateApplication } from '../domain/recruiting';
@@ -301,9 +302,24 @@ const badges = (j: PublicJobRow, words: Record<string, string>) =>
 publicRoutes.get('/careers/:orgKey', async (c) => {
   const lang = await resolveLang(c, null);
   const dict = t(lang);
-  const org = await resolveOrg(c.env.DB, c.req.param('orgKey'));
+  const other = lang === 'en' ? 'tr' : 'en';
+  const signedIn = Boolean(getCookie(c, 'hr_session', 'host'));
+  const orgKey = c.req.param('orgKey');
+  const org = await resolveOrg(c.env.DB, orgKey);
   if (!org)
-    return c.html(renderPage(lang, '404', `<h1>404</h1><p>${escHtml(dict.noOpenRoles)}</p>`), 404);
+    return c.html(
+      renderPage(
+        lang,
+        '404',
+        `${publicTopbar(lang, { signedIn, switchLangHref: `/careers/${encodeURIComponent(orgKey)}?lang=${other}`, current: 'careers' })}
+        <section class="card" style="margin-top:1.5rem">
+          <h1 style="margin-top:0">404</h1>
+          <p class="muted">${escHtml(dict.orgNotFound)}</p>
+          <p><a class="btn-quiet" href="/${lang === 'en' ? '?lang=en' : ''}">${escHtml(dict.backToHome)}</a></p>
+        </section>`,
+      ),
+      404,
+    );
 
   const rows = await c.env.DB.prepare(
     `SELECT id, org_id, slug, title, department, location, employment_type, remote_policy, description,
@@ -345,7 +361,8 @@ publicRoutes.get('/careers/:orgKey', async (c) => {
     renderPage(
       lang,
       `${org.name} — ${dict.careersTitle}`,
-      `<header class="hero" style="padding-top:1.5rem">
+      `${publicTopbar(lang, { signedIn, switchLangHref: `${base}?lang=${other}`, current: 'careers' })}
+      <header class="hero" style="padding-top:1.5rem">
         <p class="muted">${escHtml(dict.rolesCount(rows.results.length))}</p>
         <h1>${escHtml(org.name)} — ${escHtml(dict.careersTitle)}</h1>
         <p class="lead">${escHtml(dict.careersSubtitle)}</p>
@@ -505,8 +522,12 @@ publicRoutes.get('/careers/:orgKey/:jobKey', async (c) => {
     );
   }
   const words = dict as unknown as Record<string, string>;
-  const url = `${c.env.ORIGIN}/careers/${encodeURIComponent(org.slug)}/${encodeURIComponent(job.slug)}`;
-  const body = `<p><a href="/careers/${escHtml(org.slug)}">${escHtml(dict.backToRoles)}</a></p>
+  const other = lang === 'en' ? 'tr' : 'en';
+  const signedIn = Boolean(getCookie(c, 'hr_session', 'host'));
+  const basePath = `/careers/${encodeURIComponent(org.slug)}/${encodeURIComponent(job.slug)}`;
+  const url = `${c.env.ORIGIN}${basePath}`;
+  const body = `${publicTopbar(lang, { signedIn, switchLangHref: `${basePath}?lang=${other}`, current: 'careers' })}
+    <p style="margin-top:1.25rem"><a href="/careers/${escHtml(org.slug)}">${escHtml(dict.backToRoles)}</a></p>
     <header style="margin:1rem 0 1.5rem">
       <p class="muted">${escHtml(org.name)}</p>
       <h1 style="margin:0.2rem 0 0.6rem">${escHtml(job.title)}</h1>
@@ -521,7 +542,10 @@ publicRoutes.get('/careers/:orgKey/:jobKey', async (c) => {
       ${trackRecordHtml(dict, lang, org.response_sla_days, await publicPromise(c.env.DB, org, systemClock.now()))}
       ${applyForm(org, job, dict, statusText(lang).linkLabel)}
     </section>
-    <p class="muted">${escHtml(dict.copyLink)}: <a href="${escHtml(url)}">${escHtml(url)}</a></p>`;
+    <div class="share-bar muted">
+      <span>${escHtml(dict.copyLink)}: <a href="${escHtml(url)}">${escHtml(url)}</a></span>
+      <button type="button" class="btn-quiet" data-copy="${escHtml(url)}" style="min-height:2.2rem;padding:0.35rem 0.75rem;font-size:0.85rem">${escHtml(dict.copyBtn)}</button>
+    </div>`;
   return c.html(
     renderPage(lang, `${job.title} — ${org.name}`, body, {
       forms: true,

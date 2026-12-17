@@ -1,4 +1,4 @@
-import { escHtml } from '../brand';
+import { escHtml, themeToggleHtml } from '../brand';
 import type { Lang, WorkspaceText } from '../i18n';
 
 /** HTML pieces of the console's workspace (styles in `workspace-css.ts`). */
@@ -60,7 +60,7 @@ export function shell(i: ShellInput, content: string): string {
     <details class="mobile-menu"><summary><span class="brand">${mark} ${escHtml(i.brandName)}</span><span>${escHtml(i.ws.menu)}</span></summary>
       ${orgChip}${navGroups(i)}<p>${signOut}</p></details>
     <div class="appbar"><span class="crumbs">${escHtml(i.org.name)} / <strong>${escHtml(i.crumb)}</strong></span>
-      <span><a href="/app?tab=${i.current}&lang=${other}" hreflang="${other}" lang="${other}">${other === 'en' ? 'English' : 'Türkçe'}</a></span></div>
+      <span class="appbar-tools">${themeToggleHtml(i.lang)}<a href="/app?tab=${i.current}&lang=${other}" hreflang="${other}" lang="${other}">${other === 'en' ? 'English' : 'Türkçe'}</a></span></div>
     <main class="content" id="main">${content}</main>
   </div>
 </div>`;

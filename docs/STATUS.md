@@ -1,6 +1,6 @@
 # Status — 2earl HR (`hr.2earl.com`)
 
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-17
 
 ## Work Packages
 
@@ -42,6 +42,7 @@
 
 ## Notes for the next session
 
+- **2026-12-17, modern website & UX pass:** audited `https://hr.2earl.com/` on desktop and mobile and modernized the public site and console UX. Added: asymmetric hero with zero-JS interactive workspace preview (Today & Promises, Meet First, Leave & Payroll), bespoke SVG feature icons, principles glossary (Amanah/Shura/Firasah/Naseehah), transparent access section, read-only live careers & Meet First showcase (`/demo`, `/demo/:slug`), bilingual Terms of Service (`/terms`), `/favicon.svg` + `/favicon.ico`, `/robots.txt` + `/sitemap.xml` + `hreflang` + OG metadata, unified `.topbar` with >=44px mobile touch targets across all public pages, accurate 404 copy on `/careers/:orgKey`, `<!--email_off-->` around `mailto:` to avoid Cloudflare email-obfuscation CSP conflicts, `color-scheme` theme toggle (`/assets/theme.js`), native `<dialog>` confirmation modal replacing `window.confirm()`, one-click `[data-copy]` link copy, `/` search focus shortcut, inset accent bars on `.promise`/`.stat` cards (no pinched rounded corners), and fixed the weekend-flaky leave test in `test/workspace.test.ts`. Tests: `test/public-modern-ux.test.ts`.
 - **2026-12-05, WP-44:** setup was failing for "2earl HR team" because it is a login _team_ (`kind` ≠ `customer`), which login never enrols (`org_not_customer`). Setup now goes through `/app/new` → `POST /v1/onboarding/start` → `/app/new/verify` → `POST /v1/onboarding/:id/verify` (`src/routes/onboarding.ts`, `src/domain/onboarding.ts`, `src/org-setup.ts`). `POST /v1/orgs` stays for API integrations. Tests: `test/onboarding.test.ts`.
 - **2026-12-05, visual review:** pages rendered with realistic data and screenshotted at desktop and phone widths. Fixed: Turkish letters dropped from job slugs ("kidemli-muhasebeci", not "k-demli-…"); the rail colour stopping mid-page; finished getting-started steps folding into one line; duplicate AI headings inside panels; the interviewer list's misleading tick; ISO dates on reviews and people; criteria spread showing only what was rated; direct hiring folded behind offers for admins; Kaydım led by leave (entitlements from the leave types before a balance exists, the request form open) with one note for an empty trust ledger; owed interview reviews on Today; job descriptions and offer promises rendered as paragraphs and lists; Settings listing only upcoming holidays.
 - **2026-12-05, WP-43:** offers in `src/routes/offers.ts` (`/offers/:secret` page, `/v1/public/offers/:secret/accept|decline`), rules in `src/domain/offers.ts`, hiring shared in `src/hiring.ts` (also used by `/hire`). Tests: `test/offers.test.ts`.
