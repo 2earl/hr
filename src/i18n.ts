@@ -40,6 +40,13 @@ export interface Dictionary {
   aboutRole: string;
   applyHeading: string;
   copyLink: string;
+  termsLink: string;
+  demoLink: string;
+  orgNotFound: string;
+  backToHome: string;
+  copyBtn: string;
+  themeToDark: string;
+  themeToLight: string;
 }
 
 const TR: Dictionary = {
@@ -85,6 +92,13 @@ const TR: Dictionary = {
   aboutRole: 'Pozisyon hakkında',
   applyHeading: 'Başvurun',
   copyLink: 'Bu ilanın adresi',
+  termsLink: 'Kullanım koşulları',
+  demoLink: 'Örnek kariyer',
+  orgNotFound: 'Bu adreste bir kurum bulunamadı.',
+  backToHome: '2earl İK ana sayfasına dön',
+  copyBtn: 'Bağlantıyı kopyala',
+  themeToDark: 'Koyu görünüme geç',
+  themeToLight: 'Açık görünüme geç',
 };
 
 const EN: Dictionary = {
@@ -129,6 +143,13 @@ const EN: Dictionary = {
   aboutRole: 'About the role',
   applyHeading: 'Apply',
   copyLink: 'Link to this opening',
+  termsLink: 'Terms of service',
+  demoLink: 'Live demo',
+  orgNotFound: 'Organization not found.',
+  backToHome: 'Back to 2earl HR',
+  copyBtn: 'Copy link',
+  themeToDark: 'Switch to dark theme',
+  themeToLight: 'Switch to light theme',
 };
 
 export function pickLang(acceptOrQuery?: string | null): Lang {
@@ -542,17 +563,42 @@ export interface HomeText {
   metaDescription: string;
   switchLang: string;
   switchLangHref: string;
+  heroEyebrow: string;
   heroTitle: string;
   heroLead: string;
   start: string;
   openConsole: string;
   seeHow: string;
+  tryDemo: string;
+  previewLabel: string;
+  previewOrg: string;
+  previewTabs: readonly {
+    id: string;
+    label: string;
+    heading: string;
+    badge: string;
+    rows: readonly {
+      title: string;
+      meta: string;
+      status: string;
+      tone: 'good' | 'wait' | 'info';
+    }[];
+    promiseOrg: string;
+    promisePerson: string;
+    foot: string;
+  }[];
   promisesTitle: string;
   promises: readonly { title: string; body: string }[];
   featuresTitle: string;
   features: readonly { title: string; body: string }[];
+  glossaryTitle: string;
+  glossaryLead: string;
+  glossary: readonly { term: string; meaning: string; workflow: string }[];
   stepsTitle: string;
   steps: readonly { title: string; body: string }[];
+  accessTitle: string;
+  accessBody: string;
+  accessPoints: readonly string[];
   forPeopleTitle: string;
   forPeopleBody: string;
   contactTitle: string;
@@ -565,12 +611,105 @@ const HOME_TR: HomeText = {
     'İnsanı emanet bilen kurumlar için İK: işe alım, ekip, izin ve bordro. Takip yazılımı yok, yapay zekâ ile otomatik ret yok. AB’de barındırılır, KVKK ve GDPR uyumlu.',
   switchLang: 'English',
   switchLangHref: '/?lang=en',
+  heroEyebrow: 'AB barındırmalı · KVKK & GDPR · Gözetleme yok',
   heroTitle: 'İnsanı emanet bilen kurumlar için İK',
   heroLead:
     'İşe alım, ekip rehberi, izin ve bordro tek yerde: adab, ahlak ve hikmet üzerine kurulu. Adaylara zamanında cevap, çalışanlara açık söz, verilere emanet gözüyle bakılır.',
   start: '2earl Login ile başla',
   openConsole: 'Konsola git',
   seeHow: 'Nasıl çalışır',
+  tryDemo: 'Örnek kariyeri gör',
+  previewLabel: '2earl İK çalışma alanı önizlemesi',
+  previewOrg: 'Bereket Yazılım',
+  previewTabs: [
+    {
+      id: 'today',
+      label: 'Bugün & Emanet',
+      heading: 'Sizi bekleyenler ve karşılıklı sözler',
+      badge: 'İstişare',
+      rows: [
+        {
+          title: 'Zeynep Aydın — 30. gün istişaresi',
+          meta: 'Emanet sözleşmesi karşılıklı onaylandı',
+          status: 'Söz tutuldu',
+          tone: 'good',
+        },
+        {
+          title: 'Emre Yılmaz — Kıdemli Ürün Tasarımcısı',
+          meta: '7 günlük cevap süresine 2 gün kaldı',
+          status: 'Cevap bekliyor',
+          tone: 'wait',
+        },
+        {
+          title: 'Mehmet Kaya — Yıllık izin talebi',
+          meta: '12–16 Oca (5 iş günü · tatiller hariç)',
+          status: 'Onayınızda',
+          tone: 'info',
+        },
+      ],
+      promiseOrg: 'Kurum: Tuttu',
+      promisePerson: 'Kişi: Tuttu',
+      foot: 'Sıralama ve gözetleme yok; yalnızca verilen sözler ve bekleyen sorumluluklar.',
+    },
+    {
+      id: 'recruiting',
+      label: 'Önce Tanışalım',
+      heading: 'Cevapsız bırakmayan işe alım',
+      badge: '%96 zamanında yanıt',
+      rows: [
+        {
+          title: 'Aday #104 — Backend Mühendisi',
+          meta: 'Kör değerlendirme açık · Önce Tanışalım notu yazıldı',
+          status: 'Görüşme',
+          tone: 'info',
+        },
+        {
+          title: 'Bağımsız değerlendirme (3 görüşmeci)',
+          meta: 'Herkes önce kendi gözlemini yazar; sonra ortak tablo açılır',
+          status: '3 / 3 hazır',
+          tone: 'good',
+        },
+        {
+          title: 'Yazılı teklif bağlantısı',
+          meta: 'Ücret, başlangıç günü ve kurumun sözleri tek sayfada',
+          status: 'Aday kararında',
+          tone: 'wait',
+        },
+      ],
+      promiseOrg: 'Cevap sözü: 7 gün',
+      promisePerson: 'Durum sayfası: Açık',
+      foot: 'Hiçbir algoritma adayı reddetmez; her aday özel durum bağlantısıyla süreci görür.',
+    },
+    {
+      id: 'people',
+      label: 'İzin & Bordro',
+      heading: 'Adil izin ve kuruşu kuruşuna bordro',
+      badge: '30 gün esası',
+      rows: [
+        {
+          title: 'Ramazan ve Kurban Bayramı takvimi',
+          meta: 'Resmî tatiller ve bayramlar izinden düşmez',
+          status: 'Hazır gelir',
+          tone: 'good',
+        },
+        {
+          title: 'Aralık 2026 bordro özeti',
+          meta: 'Tam sayı kuruş hesabı · işe giriş ve zamlar gün esasıyla',
+          status: '0 hata',
+          tone: 'info',
+        },
+        {
+          title: 'Tam veri dışa aktarımı (JSON)',
+          meta: 'Her kişi kendi kaydını istediği an indirebilir',
+          status: 'Kilitlenme yok',
+          tone: 'good',
+        },
+      ],
+      promiseOrg: 'Gecikme faizi: Yok',
+      promisePerson: 'Kendi verisi: Açık',
+      foot: 'İş Kanunu 30 gün esasına göre hesaplanır; kimse kendi iznini onaylamaz.',
+    },
+  ],
   promisesTitle: 'Sözlerimiz',
   promises: [
     {
@@ -626,6 +765,35 @@ const HOME_TR: HomeText = {
     },
   ],
   stepsTitle: 'Nasıl çalışır',
+  glossaryTitle: 'Kavramlarımız ne anlama gelir?',
+  glossaryLead:
+    'Kullandığımız her kavram soyut bir slogan değil, yazılımda karşılığı olan somut bir çalışma biçimidir:',
+  glossary: [
+    {
+      term: 'Emanet (Amanah)',
+      meaning: 'Karşılıklı söz ve güven',
+      workflow:
+        'Rol beklentileri ve kurumun sözleri işe başlarken yazılı olarak kaydedilir; iki taraf da onaylar.',
+    },
+    {
+      term: 'İstişare (Shura)',
+      meaning: 'Ortak akıl ile karar',
+      workflow:
+        '30, 60 ve 90. günlerde hem kurum hem kişi sözlerin tutulup tutulmadığını yazar; görüşmeciler birbirini etkilemeden değerlendirir.',
+    },
+    {
+      term: 'Feraset (Firasah)',
+      meaning: 'Puan değil, insan gözlemi',
+      workflow:
+        'Ezber cevap üretmeyen sorular ve gizli gözlem notları. Otomatik skor ya da sıralama asla üretilmez.',
+    },
+    {
+      term: 'Nasihat (Naseehah)',
+      meaning: 'Samimi, özel gelişim konuşması',
+      workflow:
+        'Kişi, yönetici ve İK arasında kalır; çalışan kendi değerlendirmesini ekler, kimse puanlanmaz.',
+    },
+  ],
   steps: [
     {
       title: '2earl Login ile giriş yapın',
@@ -639,6 +807,15 @@ const HOME_TR: HomeText = {
       title: 'Ekibinizi ekleyin',
       body: 'Kişileri ekleyin ya da 2earl Login’den senkronlayın. Herkes “Kaydım” sayfasından kendi sözleşmesini, istişarelerini ve izinlerini görür.',
     },
+  ],
+  accessTitle: 'Erişim ve şeffaf kurallar',
+  accessBody:
+    '2earl İK, 2earl Login hesabınızla dakikalar içinde self-servis kurulur. Gizli ücret, veri satışı ya da ayrılma engeli yoktur.',
+  accessPoints: [
+    'Dakikalar içinde doğrulamalı kurum kurulumu — bekleme listesi yok',
+    'Aday başına ücret, otomatik yenileme tuzağı ve gecikme faizi yok',
+    'İstediğiniz an tüm kurum ve kişi verilerinizi JSON olarak dışa aktarın',
+    'İsterseniz kendi sunucunuzda barındırabileceğiniz taşınabilir çekirdek',
   ],
   forPeopleTitle: 'Çalışanlar için',
   forPeopleBody:
@@ -654,12 +831,105 @@ const HOME_EN: HomeText = {
     'HR for organizations that treat people as a trust: recruiting, people, leave and payroll. No bossware, no automated AI rejection. EU-hosted, GDPR and KVKK compliant.',
   switchLang: 'Türkçe',
   switchLangHref: '/?lang=tr',
+  heroEyebrow: 'EU-hosted · GDPR & KVKK · Zero surveillance',
   heroTitle: 'HR for organizations that treat people as a trust',
   heroLead:
     'Recruiting, people directory, leave and payroll in one place, built on adab, akhlaq and hikmat. Candidates get a timely answer, employees get clear promises, and data is held as an amanah.',
   start: 'Start with 2earl Login',
   openConsole: 'Open the console',
   seeHow: 'How it works',
+  tryDemo: 'Explore live demo',
+  previewLabel: '2earl HR workspace preview',
+  previewOrg: 'Bereket Software',
+  previewTabs: [
+    {
+      id: 'today',
+      label: 'Today & Promises',
+      heading: 'What awaits you and mutual promises',
+      badge: 'Shura',
+      rows: [
+        {
+          title: 'Zeynep Aydın — Day-30 shura check-in',
+          meta: 'Amanah covenant acknowledged by both sides',
+          status: 'Promise kept',
+          tone: 'good',
+        },
+        {
+          title: 'Emre Yılmaz — Senior Product Designer',
+          meta: '2 days left on your 7-day response commitment',
+          status: 'Awaiting reply',
+          tone: 'wait',
+        },
+        {
+          title: 'Mehmet Kaya — Annual leave request',
+          meta: '12–16 Jan (5 working days · holidays excluded)',
+          status: 'For your decision',
+          tone: 'info',
+        },
+      ],
+      promiseOrg: 'Organization: Kept',
+      promisePerson: 'Person: Kept',
+      foot: 'No rankings and no surveillance — only written promises and open responsibilities.',
+    },
+    {
+      id: 'recruiting',
+      label: 'Meet First',
+      heading: 'Recruiting that never ghosts',
+      badge: '96% answered on time',
+      rows: [
+        {
+          title: 'Candidate #104 — Backend Engineer',
+          meta: 'Blind review on · Meet First introduction shared',
+          status: 'Interview',
+          tone: 'info',
+        },
+        {
+          title: 'Independent scorecards (3 interviewers)',
+          meta: 'Each reviewer writes first; the spread opens afterward',
+          status: '3 / 3 ready',
+          tone: 'good',
+        },
+        {
+          title: 'Written offer private link',
+          meta: 'Pay, start date and written promises in one clear page',
+          status: 'Candidate decides',
+          tone: 'wait',
+        },
+      ],
+      promiseOrg: 'Response promise: 7 days',
+      promisePerson: 'Status page: Live',
+      foot: 'No algorithm rejects a candidate; everyone gets a private status link to track replies.',
+    },
+    {
+      id: 'people',
+      label: 'Leave & Payroll',
+      heading: 'Fair leave and cent-exact payroll',
+      badge: '30-day basis',
+      rows: [
+        {
+          title: 'Eid & national holiday calendar',
+          meta: 'Public holidays and Eids never deduct from annual leave',
+          status: 'Pre-seeded',
+          tone: 'good',
+        },
+        {
+          title: 'December 2026 payroll summary',
+          meta: 'Integer minor units · joiners and raises pro-rated cleanly',
+          status: 'Exact to cent',
+          tone: 'info',
+        },
+        {
+          title: 'Full data export (JSON)',
+          meta: 'Every person can download their entire record anytime',
+          status: 'Zero lock-in',
+          tone: 'good',
+        },
+      ],
+      promiseOrg: 'Late fees: None',
+      promisePerson: 'Data ownership: Yours',
+      foot: 'Calculated on a clean 30-day calendar basis; no one ever approves their own leave.',
+    },
+  ],
   promisesTitle: 'Our promises',
   promises: [
     {
@@ -715,6 +985,35 @@ const HOME_EN: HomeText = {
     },
   ],
   stepsTitle: 'How it works',
+  glossaryTitle: 'What our principles mean in practice',
+  glossaryLead:
+    'Each term we use maps directly to a concrete workflow in the product, never an empty label:',
+  glossary: [
+    {
+      term: 'Amanah (Trust)',
+      meaning: 'Written mutual commitments',
+      workflow:
+        'Role expectations and the organization’s promises are written down from day one and acknowledged by both sides.',
+    },
+    {
+      term: 'Shura (Consultation)',
+      meaning: 'Shared, unhurried judgment',
+      workflow:
+        'At days 30, 60 and 90 both sides answer whether promises were kept; interviewers write independent reviews before seeing others.',
+    },
+    {
+      term: 'Firasah (Discernment)',
+      meaning: 'Human observation, not scores',
+      workflow:
+        'Thoughtful prompts and private reviewer notes. Never turned into an automated rank or rejection.',
+    },
+    {
+      term: 'Naseehah (Sincere counsel)',
+      meaning: 'Private growth conversations',
+      workflow:
+        'Shared only with the person, reviewer and HR. No numerical rating; the person writes their own reflection.',
+    },
+  ],
   steps: [
     {
       title: 'Sign in with 2earl Login',
@@ -728,6 +1027,15 @@ const HOME_EN: HomeText = {
       title: 'Add your team',
       body: 'Add people or sync them from 2earl Login. Everyone sees their own covenant, check-ins and leave on “My record”.',
     },
+  ],
+  accessTitle: 'Access and transparent terms',
+  accessBody:
+    'Set up 2earl HR yourself in minutes with your 2earl Login account. No hidden fees, no data brokerage, and no lock-in.',
+  accessPoints: [
+    'Self-service verified setup in minutes — no waitlist required',
+    'No per-candidate fees, dark-pattern renewals, or compounding late fees',
+    'Full machine-readable JSON export for your organization and every employee',
+    'Portable domain core ready for self-hosting if your team requires it',
   ],
   forPeopleTitle: 'For employees',
   forPeopleBody:
@@ -1934,6 +2242,9 @@ export interface UiMessages {
   offline: string;
   /** After an AI draft arrives in its field. */
   aiReady: string;
+  confirmCancel: string;
+  confirmProceed: string;
+  copied: string;
   errors: Record<string, [string, ...string[]]>;
 }
 
@@ -1943,6 +2254,9 @@ const UI_TR: UiMessages = {
   failed: 'Olmadı. Lütfen tekrar deneyin.',
   offline: 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
   aiReady: 'Taslak hazır. Okuyun, düzeltin; karar ve gönderim sizde.',
+  confirmCancel: 'Vazgeç',
+  confirmProceed: 'Devam et',
+  copied: 'Bağlantı kopyalandı.',
   errors: {
     ai_off: ['Yapay zekâ yardımı bu kurumda kapalı. Bir yönetici Ayarlar’dan açabilir.'],
     ai_unavailable: ['Yapay zekâ yardımına şu an ulaşılamıyor. Biraz sonra tekrar deneyin.'],
@@ -2041,6 +2355,9 @@ const UI_EN: UiMessages = {
   failed: 'That didn’t work. Please try again.',
   offline: 'The server couldn’t be reached. Check your connection and try again.',
   aiReady: 'Draft ready. Read it and edit it; the decision and sending stay with you.',
+  confirmCancel: 'Cancel',
+  confirmProceed: 'Continue',
+  copied: 'Link copied.',
   errors: {
     ai_off: ['AI help is off for this organization. An admin can turn it on in Settings.'],
     ai_unavailable: ['AI help can’t be reached right now. Please try again shortly.'],
@@ -2735,4 +3052,259 @@ const ONBOARDING_EN: OnboardingText = {
 
 export function onboardingText(lang: Lang): OnboardingText {
   return lang === 'en' ? ONBOARDING_EN : ONBOARDING_TR;
+}
+
+/** Terms of service (`/terms`), grounded in 2earl HR's hard limits and halal commerce. */
+export interface TermsText {
+  title: string;
+  updated: string;
+  sections: readonly { heading: string; paragraphs: readonly string[] }[];
+}
+
+const TERMS_TR: TermsText = {
+  title: 'Kullanım koşulları',
+  updated: 'Son güncelleme: 17 Aralık 2026',
+  sections: [
+    {
+      heading: '1. Hizmetin kapsamı',
+      paragraphs: [
+        '2earl İK (hr.2earl.com), kurumların işe alım, ekip rehberi, izin, karşılıklı emanet sözleşmeleri, istişare görüşmeleri ve bordro özetlerini yönetmesi için sunulan bir hizmettir.',
+        'Hizmeti bir kurum adına açtığınızda o kurumu temsil yetkiniz olduğunu beyan edersiniz. Oturum ve yetki yönetimi 2earl Login (login.2earl.com) üzerinden yürütülür.',
+      ],
+    },
+    {
+      heading: '2. Değişmez ilkelerimiz',
+      paragraphs: [
+        'Gözetleme yok: 2earl İK hiçbir zaman tuş kaydı, ekran görüntüsü, kamera izleme, konum takibi ya da otomatik “verimlilik puanı” sunmaz.',
+        'İnsan sorumluluğu: İşe alım, reddetme, terfi ve işten ayrılma kararları her zaman sorumlu bir insan tarafından verilir. Yapay zekâ yardımı (Hikmat Assist) yalnızca kurum yöneticisinin açık izniyle çalışır ve yalnızca taslak üretir; hiçbir aday otomatik olarak reddedilmez.',
+      ],
+    },
+    {
+      heading: '3. Veri mülkiyeti, AB barındırma ve kilitlenme olmaması',
+      paragraphs: [
+        'Kurumunuzun ve çalışanlarınızın verileri size aittir. Verileriniz hiçbir zaman satılmaz, kiralanmaz ya da üçüncü taraflarla pazarlama amacıyla paylaşılmaz.',
+        'Veritabanı Avrupa Birliği bölgesinde barındırılır. Kurum yöneticileri tüm kurum verilerini, çalışanlar ise kendi kayıtlarının tamamını istedikleri zaman makinece okunabilir JSON biçiminde indirebilir.',
+      ],
+    },
+    {
+      heading: '4. Adil ticaret ve şeffaflık',
+      paragraphs: [
+        'Karanlık tasarım, gizli otomatik yenileme tuzağı ya da bileşik gecikme faizi (riba) uygulanmaz. Koşullarda önemli bir değişiklik yapıldığında kurum iletişim adresine önceden haber verilir.',
+      ],
+    },
+    {
+      heading: '5. Sorumluluk ve iletişim',
+      paragraphs: [
+        'Kurumlar, yerel iş hukuku (ör. 4857 sayılı İş Kanunu) ve kişisel verilerin korunması (KVKK / GDPR) yükümlülüklerinin kendi veri sorumlusu sıfatlarıyla yerine getirilmesinden sorumludur. Bordro özetleri bilgilendirme ve hazırlık amaçlıdır; yasal beyannameler mali müşaviriniz tarafından doğrulanmalıdır.',
+        'Sorularınız için information@2earl.com adresine yazabilirsiniz.',
+      ],
+    },
+  ],
+};
+
+const TERMS_EN: TermsText = {
+  title: 'Terms of service',
+  updated: 'Last updated: 17 December 2026',
+  sections: [
+    {
+      heading: '1. Scope of service',
+      paragraphs: [
+        '2earl HR (hr.2earl.com) provides recruiting, people directory, leave management, mutual amanah covenants, shura check-ins, and payroll summaries for organizations.',
+        'By enabling 2earl HR for an organization, you confirm that you are authorized to act on its behalf. Sign-in and access control are handled through 2earl Login (login.2earl.com).',
+      ],
+    },
+    {
+      heading: '2. Inviolable boundaries',
+      paragraphs: [
+        'No surveillance: 2earl HR will never collect or offer keystroke logging, screen or webcam capture, location tracking, or automated “productivity scores”.',
+        'Human accountability: Hiring, rejection, promotion, and offboarding decisions always rest with an accountable human. Optional AI drafting (Hikmat Assist) is off by default and only drafts text for human review; no candidate is ever auto-rejected.',
+      ],
+    },
+    {
+      heading: '3. Data ownership, EU hosting, and zero lock-in',
+      paragraphs: [
+        'Your organization and your people own their data. We never sell, rent, or broker candidate or employee records.',
+        'All primary records are hosted in the European Union. Organization admins can export the entire organization, and every person can download their own full record in machine-readable JSON at any time.',
+      ],
+    },
+    {
+      heading: '4. Fair and transparent commerce',
+      paragraphs: [
+        'We do not use dark patterns, deceptive renewal traps, or compounding late fees (riba). Any material change to these terms is announced in advance to each organization’s verified contact email.',
+      ],
+    },
+    {
+      heading: '5. Responsibility and contact',
+      paragraphs: [
+        'Each organization remains the data controller for its own candidates and employees and is responsible for compliance with applicable labor and privacy law (GDPR / KVKK). Payroll summaries assist preparation and should be verified by your accountant before statutory filings.',
+        'Questions? Write to information@2earl.com.',
+      ],
+    },
+  ],
+};
+
+export function termsText(lang: Lang): TermsText {
+  return lang === 'en' ? TERMS_EN : TERMS_TR;
+}
+
+/** Read-only interactive careers showcase (`/demo`) so visitors can experience Meet First without signing in. */
+export interface DemoRole {
+  slug: string;
+  title: string;
+  department: string;
+  location: string;
+  remote: 'remote' | 'hybrid' | 'onsite';
+  employment: 'full_time' | 'part_time' | 'contract' | 'intern';
+  summary: string;
+  description: string;
+  requirements: string;
+  valuesPrompt: string;
+}
+
+export interface DemoText {
+  banner: string;
+  bannerCta: string;
+  orgName: string;
+  subtitle: string;
+  slaDays: number;
+  trackPercent: number;
+  trackSettled: number;
+  trackWindow: number;
+  trackMedian: string;
+  sampleFormNotice: string;
+  roles: readonly DemoRole[];
+}
+
+const DEMO_TR: DemoText = {
+  banner:
+    'Bu sayfa 2earl İK’nın herkese açık kariyer ve “Önce Tanışalım” deneyiminin örnek önizlemesidir.',
+  bannerCta: 'Kendi kariyer sayfanı kur',
+  orgName: 'Bereket Yazılım (Örnek)',
+  subtitle:
+    'Önce tanışalım — özgeçmişten önce çalışma biçiminizi ve sizi heyecanlandıran konuları dinliyoruz.',
+  slaDays: 7,
+  trackPercent: 96,
+  trackSettled: 28,
+  trackWindow: 180,
+  trackMedian: '2 gün',
+  sampleFormNotice:
+    'Örnek önizleme: Bu form gönderilmez. Kendi kurumunuzu kurduğunuzda adaylar gerçek başvuru gönderip özel durum bağlantısı alır.',
+  roles: [
+    {
+      slug: 'kidemli-urun-tasarimcisi',
+      title: 'Kıdemli Ürün Tasarımcısı',
+      department: 'Tasarım',
+      location: 'İstanbul / Türkiye',
+      remote: 'hybrid',
+      employment: 'full_time',
+      summary:
+        'İnsan odaklı, sade ve erişilebilir arayüzler tasarlamak; kullanıcı araştırmasından tasarım sistemine sorumluluk almak.',
+      description:
+        'Ekiplerin her gün güvenle kullandığı sade arayüzler tasarlıyoruz.\n\n- Karmaşık iş akışlarını anlaşılır adımlara dönüştürmek\n- Mühendislik ekibiyle yan yana çalışarak erişilebilir bileşenler geliştirmek\n- Kullanıcı görüşmelerinden çıkan bulguları ürün kararlarına taşımak',
+      requirements:
+        '- Web ürünleri ve tasarım sistemleri konusunda en az 4 yıl deneyim\n- WCAG erişilebilirlik ve tipografi temellerine hâkimiyet\n- Açık, yazılı iletişim ve istişare kültürüne yatkınlık',
+      valuesPrompt:
+        'Bir tasarımda sadelik uğruna vazgeçtiğiniz ya da kullanıcıyı korumak için savunduğunuz bir kararı kısaca anlatır mısınız?',
+    },
+    {
+      slug: 'backend-muhendisi',
+      title: 'Backend Mühendisi (TypeScript)',
+      department: 'Mühendislik',
+      location: 'Avrupa / Uzaktan',
+      remote: 'remote',
+      employment: 'full_time',
+      summary: 'Güvenilir, hızlı ve veri mahremiyetini merkeze alan dağıtık servisler geliştirmek.',
+      description:
+        'AB bölgesinde çalışan, düşük gecikmeli ve güvenli API’ler geliştiriyoruz.\n\n- Saf TypeScript alan mantığı ve katı tip güvenliği\n- Çok kiracılı veri izolasyonu ve denetim zincirleri\n- Kapsamlı otomatik testlerle güvenli dağıtım',
+      requirements:
+        '- TypeScript veya benzeri tip güvenli dillerle üretim deneyimi\n- İlişkisel veritabanı tasarımı ve yetkilendirme temelleri\n- Sadelik, okunabilirlik ve güvenlik refleksi',
+      valuesPrompt:
+        'Üretimde karşılaştığınız zor bir hatayı nasıl teşhis ettiniz ve ekiple nasıl paylaştınız?',
+    },
+    {
+      slug: 'insan-ve-kultur-sorumlusu',
+      title: 'İnsan ve Kültür Sorumlusu',
+      department: 'İnsan Kaynakları',
+      location: 'Ankara / Türkiye',
+      remote: 'hybrid',
+      employment: 'full_time',
+      summary:
+        'Aday deneyimini, 30/60/90 günlük istişareleri ve adil izin süreçlerini emanet bilinciyle yürütmek.',
+      description:
+        'İşe alımdan ekibe katılıma kadar her temas noktasında saygılı ve açık bir iletişim kuruyoruz.\n\n- Her başvuruya 7 gün içinde nazik ve net dönüş sağlanması\n- Yeni katılan arkadaşlarımızla 30, 60 ve 90. gün istişarelerinin yürütülmesi\n- İzin ve çalışma ilkelerinin adil biçimde güncel tutulması',
+      requirements:
+        '- İnsan kaynakları veya ekip operasyonlarında en az 3 yıl deneyim\n- Türk İş Kanunu ve KVKK süreçlerine aşinalık\n- Yazılı ve sözlü iletişimde özen, gizlilik ve nezaket',
+      valuesPrompt: 'Olumsuz bir işe alım cevabını adayın onurunu koruyarak nasıl verirsiniz?',
+    },
+  ],
+};
+
+const DEMO_EN: DemoText = {
+  banner:
+    'This is a read-only preview of a public 2earl HR careers board and “Meet First” candidate experience.',
+  bannerCta: 'Set up your own careers page',
+  orgName: 'Bereket Software (Sample)',
+  subtitle:
+    'Meet first — before a CV, we want to hear how you work and what kind of craft excites you.',
+  slaDays: 7,
+  trackPercent: 96,
+  trackSettled: 28,
+  trackWindow: 180,
+  trackMedian: '2 days',
+  sampleFormNotice:
+    'Read-only preview: submissions are disabled here. When you set up your own organization, candidates submit real applications and receive a private status link.',
+  roles: [
+    {
+      slug: 'senior-product-designer',
+      title: 'Senior Product Designer',
+      department: 'Design',
+      location: 'Istanbul / Remote',
+      remote: 'hybrid',
+      employment: 'full_time',
+      summary:
+        'Design calm, accessible interfaces and own the system from user interviews to shipped HTML/CSS.',
+      description:
+        'We design calm, trustworthy tools that teams rely on every day.\n\n- Turn complex operational workflows into clear, humane steps\n- Partner closely with engineers on accessible components and typography\n- Bring findings from real conversations into product decisions',
+      requirements:
+        '- 4+ years designing web products and design systems\n- Strong grasp of WCAG accessibility, spacing, and visual hierarchy\n- Clear written communication and comfort working in shura',
+      valuesPrompt:
+        'Tell us about a decision where you simplified a flow or stood up to protect the end user’s clarity.',
+    },
+    {
+      slug: 'backend-engineer',
+      title: 'Backend Engineer (TypeScript)',
+      department: 'Engineering',
+      location: 'Europe / Remote',
+      remote: 'remote',
+      employment: 'full_time',
+      summary:
+        'Build fast, privacy-first multi-tenant services hosted in the EU with strict correctness.',
+      description:
+        'We build low-latency, fail-closed APIs hosted in the European Union.\n\n- Pure TypeScript domain logic with strict type safety\n- Multi-tenant data isolation and tamper-evident audit chains\n- Thorough automated testing before every deploy',
+      requirements:
+        '- Production experience with TypeScript or another strongly typed language\n- Solid relational database modeling and authorization fundamentals\n- Care for simplicity, readability, and security',
+      valuesPrompt:
+        'How did you diagnose a tricky production issue and communicate what you learned with your team?',
+    },
+    {
+      slug: 'people-operations-steward',
+      title: 'People Operations Steward',
+      department: 'People',
+      location: 'Ankara / Hybrid',
+      remote: 'hybrid',
+      employment: 'full_time',
+      summary:
+        'Steward candidate care, 30/60/90-day shura check-ins, and fair leave policies with dignity.',
+      description:
+        'We keep every step from first application to onboarding clear, timely, and respectful.\n\n- Ensure every applicant receives a thoughtful reply within 7 days\n- Guide 30, 60, and 90-day mutual promise check-ins for new joiners\n- Keep leave policies and holiday calendars transparent and fair',
+      requirements:
+        '- 3+ years in people operations or recruiting\n- Familiarity with labor law and GDPR / KVKK privacy principles\n- Discretion, warmth, and precision in written communication',
+      valuesPrompt:
+        'How do you deliver a “no” to a candidate so they still leave with clarity and respect?',
+    },
+  ],
+};
+
+export function demoText(lang: Lang): DemoText {
+  return lang === 'en' ? DEMO_EN : DEMO_TR;
 }

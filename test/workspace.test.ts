@@ -18,6 +18,11 @@ const call = (token: string, path: string, body?: unknown, method = 'POST') =>
 const page = async (cookie: string, q: string) =>
   exports.default.fetch(`https://hr.2earl.com/app${q}`, { headers: { cookie } });
 const isoDay = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const nextWeekday = (n: number) => {
+  const d = new Date(Date.now() + n * 86_400_000);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
 
 let ayse: string;
 let mehmet: string;
@@ -50,11 +55,12 @@ describe('Today', () => {
     const policy = (await env.DB.prepare('SELECT id FROM leave_policies WHERE org_id = ?')
       .bind(ORG)
       .first<{ id: string }>())!.id;
+    const leaveDay = nextWeekday(3);
     await call(`Bearer t:usr_ayse:${ORG}:hr:console`, `/v1/orgs/${ORG}/leave/requests`, {
       person_id: ayse,
       policy_id: policy,
-      start_date: isoDay(3),
-      end_date: isoDay(3),
+      start_date: leaveDay,
+      end_date: leaveDay,
       reason: 'Özel bir sebep',
     });
     await login.testDeny('hr:people.write');
@@ -69,11 +75,12 @@ describe('Today', () => {
     const policy = (await env.DB.prepare('SELECT id FROM leave_policies WHERE org_id = ?')
       .bind(ORG)
       .first<{ id: string }>())!.id;
+    const leaveDay = nextWeekday(3);
     await call(`Bearer t:usr_ayse:${ORG}:hr:console`, `/v1/orgs/${ORG}/leave/requests`, {
       person_id: ayse,
       policy_id: policy,
-      start_date: isoDay(3),
-      end_date: isoDay(3),
+      start_date: leaveDay,
+      end_date: leaveDay,
       reason: 'Özel bir sebep',
     });
     for (const p of ['hr:leave.approve', 'hr:people.write', 'hr:candidates.read']) {
